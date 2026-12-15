@@ -96,6 +96,11 @@ These are executable checks. This integration has no end-to-end Lean proof.
   Clamping avoids treating a non-ASCII low byte as punctuation. Escapes,
   autolink priority, masking and slicing the original text remain in the
   host. An unfinished span can be rescanned after an edit.
+* The tokenizer checks thematic breaks in Rust after the host identifies a
+  candidate line and skips at most three ASCII spaces. Rust checks that at
+  least three identical markers appear and only ASCII spaces or tabs separate
+  them. The tokenizer still owns block precedence, including setext headings,
+  list interruptions and preserving provisional lines while streaming.
 * For each scanner pass the host classifies only the unsealed suffix in
   a fresh Uint8Array, one byte per token. It remembers the preceding
   nonblank kind even when open code precedes a blank (CommonMark 85).
@@ -146,6 +151,7 @@ These are executable checks. This integration has no end-to-end Lean proof.
 - [x] Promote safe blank boundaries over the unsealed suffix in Rust.
 - [x] Count indentation and strip four columns for code, footnotes, quotes and lists.
 - [x] Match closed and pending inline code delimiters in Rust.
+- [x] Classify thematic breaks without changing setext or list precedence.
 - [ ] Move remaining block and inline tokenization and token classification into Rust.
 - [x] Check provisional labels against the sealed indexes in Rust without mutation.
 - [ ] Move definition parsing, normalization, within-suffix deduplication and payload storage.

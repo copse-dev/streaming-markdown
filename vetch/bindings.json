@@ -8,7 +8,8 @@
     "indent": "indent",
     "definitions": "definitions",
     "definition_slot": "definitionSlot",
-    "safe_prefix": "safePrefix"
+    "safe_prefix": "safePrefix",
+    "thematic_break": "thematicBreak"
   },
   "imports": {}
 }

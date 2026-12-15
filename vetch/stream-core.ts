@@ -3,7 +3,7 @@ import type { BlockToken } from './block-tokenizer.ts'
 import { canExtendAcrossBlank, endsWithBlankLine } from './boundary-input.ts'
 import type { DefinitionIndex, DefinitionState } from './definition-index.ts'
 
-import { advance, codeSpan, definitions, definitionSlot, indent, safePrefix } from './generated/core.mjs'
+import { advance, codeSpan, definitions, definitionSlot, indent, safePrefix, thematicBreak } from './generated/core.mjs'
 
 const encoder = new TextEncoder()
 
@@ -122,4 +122,12 @@ export function createCodeSpanScanner(text: string) {
       runLen,
     }
   }
+}
+
+export function isThematicBreak(line: string): boolean {
+  let i = 0
+  while (i < 3 && line.charCodeAt(i) === 32) i++
+  const first = line.charCodeAt(i)
+  return (first === 45 || first === 42 || first === 95)
+    && thematicBreak(encoder.encode(line.slice(i)))
 }

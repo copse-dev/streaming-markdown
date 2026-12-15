@@ -2,6 +2,7 @@
  * Block-level markdown tokenizer (#475). Identifies block boundaries and whether
  * each block is complete, open (unfinished), or ambiguous (needs more input).
  */
+import { isThematicBreak } from './stream-core.ts'
 import {
   isLinkReferencesEnabled,
   isValidReferenceLabel,
@@ -69,7 +70,6 @@ export interface ScannedLine {
   terminated: boolean
 }
 
-const THEMATIC_BREAK_RE = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/
 // A list marker must be followed by a space/tab or the line end (empty item,
 // #281/#283). Not `\s`: that matches NBSP, which is NOT marker whitespace —
 // `* a *` is a paragraph, not a list (spec 353).
@@ -228,7 +228,7 @@ function endsTableBody(line: string): boolean {
   if (line.trim() === '') return true
   return (
     ATX_HEADING_RE.test(line) ||
-    THEMATIC_BREAK_RE.test(line) ||
+    isThematicBreak(line) ||
     FENCE_OPEN_RE.test(line) ||
     isMathBlockInterruptLine(line) ||
     LIST_ITEM_RE.test(line) ||
@@ -330,7 +330,7 @@ function tryFootnoteDefBlock(lines: ScannedLine[], i: number): number | null {
       BLOCKQUOTE_RE.test(next.text) ||
       fenceMarker(next.text) ||
       isMathBlockInterruptLine(next.text) ||
-      THEMATIC_BREAK_RE.test(next.text)
+      isThematicBreak(next.text)
     ) {
       break
     }
@@ -373,7 +373,7 @@ function tryLinkRefDefBlock(lines: ScannedLine[], i: number): number | null {
         BLOCKQUOTE_RE.test(line.text) ||
         fenceMarker(line.text) ||
         isMathBlockInterruptLine(line.text) ||
-        THEMATIC_BREAK_RE.test(line.text))
+        isThematicBreak(line.text))
     ) {
       break
     }
@@ -519,7 +519,7 @@ function keepsFlatParagraphOpen(s: string): boolean {
   return !(
     SETEXT_UNDERLINE_RE.test(s) ||
     ATX_HEADING_RE.test(s) ||
-    THEMATIC_BREAK_RE.test(s) ||
+    isThematicBreak(s) ||
     LIST_ITEM_RE.test(s) ||
     BLOCKQUOTE_RE.test(s) ||
     fenceMarker(s) !== null ||
@@ -555,7 +555,7 @@ function breaksUnorderedListItem(lines: ScannedLine[], itemStart: number, j: num
   if (isListItemLine(next.text)) return true
   if (
     ATX_HEADING_RE.test(next.text) ||
-    THEMATIC_BREAK_RE.test(next.text) ||
+    isThematicBreak(next.text) ||
     fenceMarker(next.text) ||
     isMathBlockInterruptLine(next.text) ||
     BLOCKQUOTE_RE.test(next.text) ||
@@ -691,7 +691,7 @@ export function tokenizeBlocks(source: string): BlockToken[] {
       continue
     }
 
-    if (THEMATIC_BREAK_RE.test(line.text)) {
+    if (isThematicBreak(line.text)) {
       const status: BlockStatus = line.terminated ? 'complete' : 'ambiguous'
       pushBlock(blocks, 'thematic_break', status, line.start, line.end)
       i++
@@ -746,7 +746,7 @@ export function tokenizeBlocks(source: string): BlockToken[] {
           }
           if (
             ATX_HEADING_RE.test(next.text) ||
-            THEMATIC_BREAK_RE.test(next.text) ||
+            isThematicBreak(next.text) ||
             fenceMarker(next.text) ||
             isMathBlockInterruptLine(next.text) ||
             BLOCKQUOTE_RE.test(next.text) ||
@@ -801,7 +801,7 @@ export function tokenizeBlocks(source: string): BlockToken[] {
             LIST_ITEM_RE.test(next.text) ||
             fenceMarker(next.text) ||
             isMathBlockInterruptLine(next.text) ||
-            THEMATIC_BREAK_RE.test(next.text)
+            isThematicBreak(next.text)
           ) {
             break
           }
@@ -921,7 +921,7 @@ export function tokenizeBlocks(source: string): BlockToken[] {
       }
       if (
         ATX_HEADING_RE.test(next.text) ||
-        THEMATIC_BREAK_RE.test(next.text) ||
+        isThematicBreak(next.text) ||
         (LIST_ITEM_RE.test(next.text) &&
           // An empty list item cannot interrupt a paragraph (#285).
           !isEmptyListItemLine(next.text) &&
@@ -1117,7 +1117,7 @@ export function isAmbiguousBlockLine(line: string): boolean {
   if (trimmed === '') return false
   if (/^ {4}/.test(line)) return true
   if (ATX_HEADING_RE.test(line)) return true
-  if (THEMATIC_BREAK_RE.test(line)) return true
+  if (isThematicBreak(line)) return true
   if (FENCE_OPEN_RE.test(line)) return true
   if (isMathSyntaxEnabled() && mathBlockOpenCandidate(line) !== null) return true
   if (LIST_ITEM_RE.test(line)) return true

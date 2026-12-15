@@ -3,10 +3,12 @@ mod boundary;
 mod code_span;
 mod definitions;
 mod indent;
+mod thematic;
 pub use boundary::safe_prefix;
 pub use code_span::code_span;
 pub use definitions::{definition_slot, definitions};
 pub use indent::indent;
+pub use thematic::thematic_break;
 
 pub struct ScanState {
     pub units: u32,

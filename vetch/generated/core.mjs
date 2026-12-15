@@ -209,4 +209,40 @@ function $rust_indent(chunk, col, strip) {
   return { consumed: consumed, col: col };
 }
 
-export { $rust_advance as advance, $rust_safe_prefix as safePrefix, $rust_code_span as codeSpan, $rust_definitions as definitions, $rust_definition_slot as definitionSlot, $rust_indent as indent };
+function $rust_thematic_break(line) {
+  $bytes(line);
+  let v0, marker, count, offset, byte, v36, v38;
+  if (!((line.length) < 3)) {
+    v38 = $index(line, 0);
+    marker = v38;
+    if (marker !== 45) {
+      if (marker !== 42) {
+        if (marker !== 95) {
+          return false;
+        }
+      }
+    }
+    count = 0;
+    offset = 0;
+    $loop0: while (offset < line.length) {
+      v36 = $index(line, offset);
+      byte = v36;
+      if (byte === marker) {
+        if ($lt(count, 3)) {
+          count = ($add(count, 1));
+        }
+      } else {
+        if (byte !== 32) {
+          if (byte !== 9) {
+            return false;
+          }
+        }
+      }
+      offset = ($add(offset, 1));
+    }
+    return count === 3;
+  }
+  return false;
+}
+
+export { $rust_advance as advance, $rust_safe_prefix as safePrefix, $rust_code_span as codeSpan, $rust_definitions as definitions, $rust_definition_slot as definitionSlot, $rust_indent as indent, $rust_thematic_break as thematicBreak };

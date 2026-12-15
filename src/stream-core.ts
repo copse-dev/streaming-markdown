@@ -153,3 +153,10 @@ function nextCodeSpan(s: string, from: number): CodeSpanBoundary | null {
 export function createCodeSpanScanner(text: string) {
   return (from: number) => nextCodeSpan(text, from)
 }
+
+const THEMATIC_BREAK_RE = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/
+
+/** Match a CommonMark thematic break in an already split line. */
+export function isThematicBreak(line: string): boolean {
+  return THEMATIC_BREAK_RE.test(line)
+}
