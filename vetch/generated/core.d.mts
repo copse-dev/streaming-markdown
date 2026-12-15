@@ -4,3 +4,4 @@ export function advance(chunk: Uint8Array, units: number, complete: number): { u
 export function safePrefix(events: Uint8Array): number;
 export function definitions(): { readonly [$mapKind]: "u32" };
 export function definitionSlot(index: { readonly [$mapKind]: "u32" }, label: string, commit: boolean): number;
+export function indent(chunk: Uint8Array, col: number, strip: boolean): { consumed: number; col: number };

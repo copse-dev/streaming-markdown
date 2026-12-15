@@ -4,6 +4,7 @@
   "compact_locals": true,
   "exports": {
     "advance": "advance",
+    "indent": "indent",
     "definitions": "definitions",
     "definition_slot": "definitionSlot",
     "safe_prefix": "safePrefix"

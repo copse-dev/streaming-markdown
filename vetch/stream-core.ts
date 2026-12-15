@@ -2,7 +2,7 @@ import type { BlockToken } from './block-tokenizer.ts'
 import { canExtendAcrossBlank, endsWithBlankLine } from './boundary-input.ts'
 import type { DefinitionIndex, DefinitionState } from './definition-index.ts'
 
-import { advance, definitions, definitionSlot, safePrefix } from './generated/core.mjs'
+import { advance, definitions, definitionSlot, indent, safePrefix } from './generated/core.mjs'
 
 const encoder = new TextEncoder()
 
@@ -82,4 +82,17 @@ export function advanceSafeBoundary(
   }
   const tokenCount = fromIdx + safePrefix(events)
   return { tokenCount, offset: tokens[tokenCount - 1]?.end ?? fromOffset, lastNonBlankKind }
+}
+
+/** Encode bounded windows only when indentation is present. The Rust scan
+ * stops at the first non-ASCII-space/tab, so consumed bytes are JS units. */
+export function readIndent(text: string, i = 0, col = 0, strip = false) {
+  while (text[i] === ' ' || text[i] === '\t') {
+    const chunk = encoder.encode(text.slice(i, i + (strip ? 4 : 64)))
+    const end = indent(chunk, col, strip)
+    i += end.consumed
+    col = end.col
+    if (strip) break
+  }
+  return { i, col }
 }

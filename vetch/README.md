@@ -41,7 +41,8 @@ The browser checks use Playwright's Chromium or `CHROMIUM_BIN`. The two
 copies on the differential page share a host-supplied Trusted Types policy
 because the CSP permits each policy name once. Each separate e2e run also
 exercises the package default policy. Tests compare exact streamed strings,
-at-rest HTML, live DOM and the identity of a settled heading on every update.
+at-rest HTML, live DOM and the identity of a settled heading while streaming. They also
+compare repeated finish calls, resuming and replacing the finished text.
 
 ## Regenerate
 
@@ -76,6 +77,12 @@ These are executable checks. This integration has no end-to-end Lean proof.
   65,536 JS code units per chunk. Rust counts UTF-16 units in valid UTF-8
   from TextEncoder. The host slices the original string, preserving lone and
   split surrogates. State offsets and insertion counters are checked u32.
+* The block tokenizer reads indentation through the core. Rust advances
+  spaces and tabs to four-column stops from an absolute starting column.
+  Only the leading ASCII whitespace contributes to the consumed count.
+  The host encodes windows of up to 64 UTF-16 units, or four when stripping
+  a code indentation level. Text after the run is sliced from the original
+  string. The fast path for a line without indentation needs no encoding.
 * For each scanner pass the host classifies only the unsealed suffix in
   a fresh Uint8Array, one byte per token. It remembers the preceding
   nonblank kind even when open code precedes a blank (CommonMark 85).
@@ -124,6 +131,7 @@ These are executable checks. This integration has no end-to-end Lean proof.
 - [x] Incremental LF boundary and UTF-16 offsets in emitted JS.
 - [x] Rust-owned label indexes and first-wins handles for both definition kinds.
 - [x] Promote safe blank boundaries over the unsealed suffix in Rust.
+- [x] Count indentation and strip four columns for code, footnotes, quotes and lists.
 - [ ] Move block and inline tokenization and token classification into Rust.
 - [x] Check provisional labels against the sealed indexes in Rust without mutation.
 - [ ] Move definition parsing, normalization, within-suffix deduplication and payload storage.

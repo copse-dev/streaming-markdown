@@ -11,6 +11,11 @@ function $bytes(value) {
   }
 }
 
+function $index(array, index) {
+  if (index >= array.length) throw new Error("Rust panic");
+  return array[index];
+}
+
 function $u32(value) {
   if (!Number.isInteger(value) || value < 0 || value > 0xffffffff) {
     throw new RangeError("Expected a Rust u32");
@@ -134,4 +139,32 @@ function $rust_definition_slot(index, label, commit) {
   return 0;
 }
 
-export { $rust_advance as advance, $rust_safe_prefix as safePrefix, $rust_definitions as definitions, $rust_definition_slot as definitionSlot };
+function $rust_indent(chunk, col, strip) {
+  $bytes(chunk);
+  $u32(col);
+  $bool(strip);
+  let v0, consumed, byte, v14, v25;
+  consumed = 0;
+  $loop0: while (consumed < chunk.length) {
+    v25 = $index(chunk, consumed);
+    byte = v25;
+    if (strip) {
+      v14 = (col >= 4);
+      if (v14) {
+        break $loop0;
+      }
+    }
+    if (byte === 9) {
+      col = ((col | 3) >>> 0);
+    } else {
+      if (byte !== 32) {
+        break $loop0;
+      }
+    }
+    col = ($add(col, 1));
+    consumed = ($add(consumed, 1));
+  }
+  return { consumed: consumed, col: col };
+}
+
+export { $rust_advance as advance, $rust_safe_prefix as safePrefix, $rust_definitions as definitions, $rust_definition_slot as definitionSlot, $rust_indent as indent };
