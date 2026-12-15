@@ -153,3 +153,36 @@ function nextCodeSpan(s: string, from: number): CodeSpanBoundary | null {
 export function createCodeSpanScanner(text: string) {
   return (from: number) => nextCodeSpan(text, from)
 }
+
+const THEMATIC_BREAK_RE = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/
+
+/** Match a CommonMark thematic break in an already split line. */
+export function isThematicBreak(line: string): boolean {
+  return THEMATIC_BREAK_RE.test(line)
+}
+
+// Only space, tab and end of line delimit a list marker. NBSP is content.
+const LIST_MARKER_RE = /^ {0,3}(?:(\d{1,9})([.)])|([-*+]))(?=[ \t]|$)/
+
+export function readListMarker(line: string) {
+  const marker = LIST_MARKER_RE.exec(line)
+  if (!marker) return null
+  return {
+    end: marker[0].length,
+    delimiter: (marker[2] ?? marker[3]!).charCodeAt(0),
+    number: marker[1] ? Number(marker[1]) : 0,
+  }
+}
+
+/** True if `[` or `]` appears unescaped in the label content (a backslash escapes the next char). */
+export function hasUnescapedBrackets(raw: string): boolean {
+  for (let i = 0; i < raw.length; i++) {
+    const ch = raw[i]
+    if (ch === '\\') {
+      i++
+      continue
+    }
+    if (ch === '[' || ch === ']') return true
+  }
+  return false
+}

@@ -9,6 +9,7 @@ import {
   isEmptyListItemLine,
   isGfmTableRowLine,
   isListItemLine,
+  isUnorderedListItemLine,
   listItemContentColumn,
   pendingLineBelongsInTable,
   scanLines,
@@ -17,6 +18,17 @@ import {
 } from './block-tokenizer.ts'
 import { withConfig } from './config.ts'
 import { splitCore } from '../tests/split-core.ts'
+
+describe('list marker prefix', () => {
+  it('requires a bullet followed by ASCII whitespace or the end of the line', () => {
+    for (const line of ['-', '  + item', '   *\titem', '* other']) {
+      assert.equal(isUnorderedListItemLine(line), true, line)
+    }
+    for (const line of ['1. item', '-x', '-\u00a0item', '    - item', '\t- item']) {
+      assert.equal(isUnorderedListItemLine(line), false, line)
+    }
+  })
+})
 
 describe('scanLines', () => {
   it('marks the final line unterminated when source lacks a trailing newline', () => {

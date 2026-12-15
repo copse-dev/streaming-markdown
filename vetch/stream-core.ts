@@ -3,7 +3,7 @@ import type { BlockToken } from './block-tokenizer.ts'
 import { canExtendAcrossBlank, endsWithBlankLine } from './boundary-input.ts'
 import type { DefinitionIndex, DefinitionState } from './definition-index.ts'
 
-import { advance, codeSpan, definitions, definitionSlot, indent, safePrefix } from './generated/core.mjs'
+import { advance, codeSpan, definitions, definitionSlot, indent, listMarker, safePrefix, scanReferenceBrackets, thematicBreak } from './generated/core.mjs'
 
 const encoder = new TextEncoder()
 
@@ -122,4 +122,55 @@ export function createCodeSpanScanner(text: string) {
       runLen,
     }
   }
+}
+
+export function isThematicBreak(line: string): boolean {
+  let i = 0
+  while (i < 3 && line.charCodeAt(i) === 32) i++
+  const first = line.charCodeAt(i)
+  return (first === 45 || first === 42 || first === 95)
+    && thematicBreak(encoder.encode(line.slice(i)))
+}
+
+// Tokenization often asks about the same marker several times. Cache one
+// confirmed ASCII prefix including the separator, never the line's content.
+// End-of-line markers cannot be cached as prefixes: "1." is not "1.x".
+let markerPrefix = ''
+let lastMarker: Readonly<ReturnType<typeof listMarker>> | undefined
+
+export function readListMarker(line: string) {
+  if (lastMarker && line.startsWith(markerPrefix)) return lastMarker
+  let i = 0
+  while (i < 3 && line.charCodeAt(i) === 32) i++
+  const first = line.charCodeAt(i)
+  if (!(first >= 48 && first <= 57 || first === 45 || first === 42 || first === 43)) return null
+  const result = listMarker(encoder.encode(line.slice(0, 14)))
+  if (!result.end) return null
+  if (line.length > result.end) {
+    markerPrefix = line.slice(0, result.end + 1)
+    lastMarker = result
+  }
+  return result
+}
+
+// Short candidates use private scratch storage. The emitted Rust call is
+// synchronous and callback-free; only the bytes written for this label count.
+const referenceBytes = new Uint8Array(384)
+
+/** Only ASCII escapes and brackets matter; the original label stays in JS. */
+export function hasUnescapedBrackets(raw: string): boolean {
+  if (!raw.includes('[') && !raw.includes(']')) return false
+  if (!raw.includes('\\')) return true
+  if (raw.length <= referenceBytes.length / 3) {
+    const { written } = encoder.encodeInto(raw, referenceBytes)
+    return scanReferenceBrackets(referenceBytes, written, false) === 1
+  }
+  let escaped = false
+  for (let i = 0; i < raw.length; i += 65536) {
+    const bytes = encoder.encode(raw.slice(i, i + 65536))
+    const scan = scanReferenceBrackets(bytes, bytes.length, escaped)
+    if (scan === 1) return true
+    escaped = scan === 2
+  }
+  return false
 }

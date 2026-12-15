@@ -6,9 +6,12 @@
     "advance": "advance",
     "code_span": "codeSpan",
     "indent": "indent",
+    "list_marker": "listMarker",
     "definitions": "definitions",
     "definition_slot": "definitionSlot",
-    "safe_prefix": "safePrefix"
+    "safe_prefix": "safePrefix",
+    "scan_reference_brackets": "scanReferenceBrackets",
+    "thematic_break": "thematicBreak"
   },
   "imports": {}
 }

@@ -35,6 +35,8 @@ delta. They cover both namespaces, duplicate labels and unpaired surrogates.
 The inline tests compare every start offset on short inputs, including
 backtick runs and lone surrogates. They also compare masks, pending holds,
 escape handling and rendered code. Long runs check the 16-bit boundary.
+Reference-label tests cover bracket escape parity, UTF-16 edge cases and
+whitespace, bounded chunk seams, first-wins definitions and exact URLs.
 
 For a standalone opt-in build, run `npm run build:vetch`. It recreates
 `vetch/target/package` from source. For a local consumer test, run
@@ -96,6 +98,18 @@ These are executable checks. This integration has no end-to-end Lean proof.
   Clamping avoids treating a non-ASCII low byte as punctuation. Escapes,
   autolink priority, masking and slicing the original text remain in the
   host. An unfinished span can be rescanned after an edit.
+* The tokenizer checks thematic breaks in Rust after the host identifies a
+  candidate line and skips at most three ASCII spaces. Rust checks that at
+  least three identical markers appear and only ASCII spaces or tabs separate
+  them. The tokenizer still owns block precedence, including setext headings,
+  list interruptions and preserving provisional lines while streaming.
+* One list-marker classifier replaces four tokenizer patterns. Rust reads at
+  most the first 14 UTF-16 units, enough for three leading spaces, nine
+  digits, a marker and its following separator. Marker consumption is ASCII
+  only. The adapter remembers one valid marker-plus-space/tab prefix, never
+  retaining the rest of the line or reusing a marker that ended at EOF.
+  The host still determines whether the rest is empty, expands
+  indentation beyond the marker and decides what can interrupt a paragraph.
 * For each scanner pass the host classifies only the unsealed suffix in
   a fresh Uint8Array, one byte per token. It remembers the preceding
   nonblank kind even when open code precedes a blank (CommonMark 85).
@@ -122,6 +136,13 @@ These are executable checks. This integration has no end-to-end Lean proof.
   and builds a detached Map in source order. Each view copies all sealed
   rows and quotes the suffix keys. Normalization, token collection and
   deduplication within the suffix remain TypeScript.
+* Link-reference label validation leaves JavaScript's whitespace rule and
+  all returned text unchanged. Rust decides only whether a bracket is
+  unescaped, carrying one bit across bounded 65,536-code-unit chunks. UTF-8
+  bytes for non-ASCII characters cannot become an escape or bracket.
+  Short candidates reuse a private buffer and pass the exact bytes written;
+  unused buffer contents are ignored. Destination and title parsing remain
+  in the host.
 
 ## Related work
 
@@ -146,9 +167,12 @@ These are executable checks. This integration has no end-to-end Lean proof.
 - [x] Promote safe blank boundaries over the unsealed suffix in Rust.
 - [x] Count indentation and strip four columns for code, footnotes, quotes and lists.
 - [x] Match closed and pending inline code delimiters in Rust.
+- [x] Classify thematic breaks without changing setext or list precedence.
+- [x] Classify ordered and bullet list markers, including streaming prefixes.
 - [ ] Move remaining block and inline tokenization and token classification into Rust.
 - [x] Check provisional labels against the sealed indexes in Rust without mutation.
-- [ ] Move definition parsing, normalization, within-suffix deduplication and payload storage.
+- [x] Check reference-label bracket escapes with the emitted scanner.
+- [ ] Move remaining definition parsing, normalization, within-suffix deduplication and payload storage.
 - [ ] Port string rendering and escaping with the same conformance baselines.
 - [ ] Emit typed DOM updates. Keep DOM lifecycle, React and callback execution in host adapters.
 - [ ] Port extension decisions for tables, alerts, math, diagrams and highlighting.

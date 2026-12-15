@@ -22,6 +22,20 @@ function $u32(value) {
   }
 }
 
+function $u32_mul(left, right) {
+  const product = left * right;
+  if (product > 0xffffffff) throw new Error("Rust panic");
+  return product;
+}
+function $u32_div(left, right) {
+  if (right === 0) throw new Error("Rust panic");
+  return Math.floor(left / right);
+}
+function $u32_rem(left, right) {
+  if (right === 0) throw new Error("Rust panic");
+  return left % right;
+}
+
 const $utf8 = new TextEncoder();
 function $text(value) {
   return typeof value === "string" && value.isWellFormed();
@@ -209,4 +223,183 @@ function $rust_indent(chunk, col, strip) {
   return { consumed: consumed, col: col };
 }
 
-export { $rust_advance as advance, $rust_safe_prefix as safePrefix, $rust_code_span as codeSpan, $rust_definitions as definitions, $rust_definition_slot as definitionSlot, $rust_indent as indent };
+function $rust_list_marker(prefix) {
+  $bytes(prefix);
+  let v0, i, len, number, digits, byte, v31, end, delimiter, v47, allowed, v75, v76, v81, v83, v85, v87, v89;
+  i = 0;
+  len = prefix.length;
+  $loop0: while (true) {
+    if ($lt(i, 3)) {
+      if (!(i < len)) {
+        break $loop0;
+      }
+      v81 = $index(prefix, i);
+      if (!((v81) === 32)) {
+        break $loop0;
+      }
+      i = ($add(i, 1));
+      continue $loop0;
+    } else {
+      break $loop0;
+    }
+  }
+  number = 0;
+  digits = 0;
+  $loop0: while (true) {
+    if (i < len) {
+      if (!($lt(digits, 9))) {
+        break $loop0;
+      }
+      v83 = $index(prefix, i);
+      byte = v83;
+      if ((byte < 48)) {
+        break $loop0;
+      }
+      if ((byte > 57)) {
+        break $loop0;
+      }
+      v31 = ($u32_mul(number, 10));
+      number = ($add(v31, (($sub(byte, 48)))));
+      digits = ($add(digits, 1));
+      i = ($add(i, 1));
+      continue $loop0;
+    } else {
+      break $loop0;
+    }
+  }
+  end = 0;
+  delimiter = 0;
+  if (i < len) {
+    v89 = $index(prefix, i);
+    v47 = v89;
+    if (digits !== 0) {
+      if (v47 === 46) {
+        allowed = true;
+      } else {
+        allowed = v47 === 41;
+      }
+    } else {
+      if (v47 === 45) {
+        allowed = true;
+      } else {
+        if (v47 === 42) {
+          allowed = true;
+        } else {
+          allowed = v47 === 43;
+        }
+      }
+    }
+    if (allowed) {
+      i = ($add(i, 1));
+      if (i === len) {
+        v75 = i;
+        end = v75;
+        v76 = v47;
+        delimiter = v76;
+      } else {
+        v87 = $index(prefix, i);
+        if ((v87) === 32) {
+          v75 = i;
+          end = v75;
+          v76 = v47;
+          delimiter = v76;
+        } else {
+          v85 = $index(prefix, i);
+          if ((v85) === 9) {
+            v75 = i;
+            end = v75;
+            v76 = v47;
+            delimiter = v76;
+          }
+        }
+      }
+    }
+  }
+  return { end: end, delimiter: delimiter, number: number };
+}
+
+function $rust_scan_reference_brackets(bytes, len, escaped) {
+  $bytes(bytes);
+  $u32(len);
+  $bool(escaped);
+  let v0, v4, i, byte, v26;
+  v4 = len;
+  if ((v4 > (bytes.length))) {
+    v0 = 3;
+  } else {
+    i = 0;
+    $loop0: while (true) {
+      if (i < v4) {
+        v26 = $index(bytes, i);
+        byte = v26;
+        i = ($add(i, 1));
+        if (escaped) {
+          escaped = false;
+          continue $loop0;
+        } else {
+          if (byte === 92) {
+            escaped = true;
+            continue $loop0;
+          } else {
+            if (byte === 91) {
+              break $loop0;
+            } else {
+              if (byte === 93) {
+                break $loop0;
+              } else {
+                continue $loop0;
+              }
+            }
+          }
+        }
+      } else {
+        if (escaped) {
+          v0 = 2;
+        } else {
+          v0 = 0;
+        }
+        return v0;
+      }
+    }
+    v0 = 1;
+  }
+  return v0;
+}
+
+function $rust_thematic_break(line) {
+  $bytes(line);
+  let v0, marker, count, offset, byte, v36, v38;
+  if (!((line.length) < 3)) {
+    v38 = $index(line, 0);
+    marker = v38;
+    if (marker !== 45) {
+      if (marker !== 42) {
+        if (marker !== 95) {
+          return false;
+        }
+      }
+    }
+    count = 0;
+    offset = 0;
+    $loop0: while (offset < line.length) {
+      v36 = $index(line, offset);
+      byte = v36;
+      if (byte === marker) {
+        if ($lt(count, 3)) {
+          count = ($add(count, 1));
+        }
+      } else {
+        if (byte !== 32) {
+          if (byte !== 9) {
+            return false;
+          }
+        }
+      }
+      offset = ($add(offset, 1));
+    }
+    return count === 3;
+  }
+  return false;
+}
+
+export { $rust_advance as advance, $rust_safe_prefix as safePrefix, $rust_code_span as codeSpan, $rust_definitions as definitions, $rust_definition_slot as definitionSlot, $rust_indent as indent, $rust_list_marker as listMarker, $rust_scan_reference_brackets as scanReferenceBrackets, $rust_thematic_break as thematicBreak };

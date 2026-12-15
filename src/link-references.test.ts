@@ -1,11 +1,21 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  isValidReferenceLabel,
   lookupLinkReference,
   normalizeReferenceLabel,
   parseInlineLinkDestination,
   parseLinkReferenceDefinitions,
 } from './link-references.ts'
+
+describe('isValidReferenceLabel', () => {
+  it('carries escapes across long labels without treating split Unicode as syntax', () => {
+    const prefix = 'x'.repeat(65535)
+    assert.equal(isValidReferenceLabel(prefix + '\\['), true)
+    assert.equal(isValidReferenceLabel(prefix + '\\😺['), false)
+    assert.equal(isValidReferenceLabel('[\\]' + prefix), false)
+  })
+})
 
 describe('parseLinkReferenceDefinitions', () => {
   it('collects definitions and resolves case-insensitive labels (#539)', () => {
