@@ -1,8 +1,10 @@
 //! Offsets are UTF-16 code units into the original JS string, never UTF-8 bytes.
 mod boundary;
 mod definitions;
+mod indent;
 pub use boundary::safe_prefix;
 pub use definitions::{definition_slot, definitions};
+pub use indent::indent;
 
 pub struct ScanState {
     pub units: u32,

@@ -111,3 +111,14 @@ export function advanceSafeBoundary(
   }
   return { tokenCount, offset, lastNonBlankKind: lastKind }
 }
+
+/** The returned string offset and column are both absolute. */
+export function readIndent(text: string, i = 0, col = 0, strip = false) {
+  while (i < text.length && (!strip || col < 4)) {
+    if (text[i] === ' ') col++
+    else if (text[i] === '\t') col += 4 - (col % 4)
+    else break
+    i++
+  }
+  return { i, col }
+}

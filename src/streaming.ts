@@ -1,9 +1,6 @@
 import { renderCommittedMarkdownUnsafe } from './renderer.ts'
 import { alertBlockquoteClass, pendingBlockquoteAlertType } from './alerts.ts'
 import {
-  getIncompleteFenceSource,
-  getIncompleteMathSource,
-  getIncompleteTableSource,
   isAmbiguousBlockLine,
   pendingLineBelongsInTable,
   tokenizeBlocks,
@@ -28,6 +25,7 @@ import {
   splitForStreaming,
   splitForStreamingFrom,
   type StreamingSplit,
+  type StreamingSplitWithTokens,
 } from './streaming-split.ts'
 import { createLineScanner } from './stream-core.ts'
 import { IncrementalSourceScanner } from './incremental-scan.ts'
@@ -919,12 +917,11 @@ function renderStreamingMarkdownCore(content: string): string {
   // (collapsed) element; a pending sibling would flash the collapsed body, so
   // hold the whole tail until the element closes (#600).
   if (hasOpenDetailsElement(renderedRaw)) return rendered
-  const fenceSource = formingFenceSource(content, blocks)
-  const mathSource = fenceSource ? null : getIncompleteMathSource(content, blocks)
-  const tableSource =
-    fenceSource || mathSource
-      ? null
-      : formingTableSource(complete, content, pending, blocks, completeTokensForPending)
+  const [fenceSource, mathSource, tableSource] = formingSources(
+    content,
+    split,
+    completeTokensForPending,
+  )
   const formingHtml = fenceSource
     ? buildFormingFenceHtml(fenceSource)
     : mathSource
@@ -1189,12 +1186,11 @@ export class StreamingMarkdownRenderer {
     // scan `findLastCommittedTable` would otherwise run on every update — the
     // last O(prefix)-per-commit DOM cost after the frozen/tail split (#21).
     const mayHaveCommittedTable = this.committedHasPipe
-    const fenceSource = formingFenceSource(content, blocks)
-    const mathSource = fenceSource ? null : getIncompleteMathSource(content, blocks)
-    const tableSource =
-      fenceSource || mathSource
-        ? null
-        : formingTableSource(complete, content, pending, blocks, completeTokensForPending)
+    const [fenceSource, mathSource, tableSource] = formingSources(
+      content,
+      split,
+      completeTokensForPending,
+    )
     if (fenceSource || mathSource || tableSource) {
       if (fenceSource) syncFormingFenceDom(formingEl, fenceSource)
       else if (mathSource) syncFormingMathDom(formingEl, mathSource)
@@ -1448,24 +1444,28 @@ export class StreamingMarkdownRenderer {
   }
 }
 
-function formingTableSource(
-  complete: string,
+/** Both emitters give a forming fence precedence over math and tables. */
+function formingSources(
   content: string,
-  pending: string,
-  contentTokens?: BlockToken[],
+  { blocks, complete, pending }: StreamingSplitWithTokens,
   completeTokens?: BlockToken[],
-): string | null {
-  if (getIncompleteFenceSource(content, contentTokens)) return null
-  if (pendingLineBelongsInTable(complete, pending, completeTokens)) return null
-  const fromTokens = getIncompleteTableSource(content, contentTokens)
-  if (fromTokens) return fromTokens
-  const trimmed = pending.trimStart()
-  if (trimmed.startsWith('|') && trimmed.includes('|', 1)) return pending
-  return null
-}
-
-function formingFenceSource(content: string, contentTokens?: BlockToken[]): string | null {
-  return getIncompleteFenceSource(content, contentTokens)
+): [fence: string | null, math: string | null, table: string | null] {
+  let math = null
+  let table = null
+  for (let i = blocks.length - 1; i >= 0; i--) {
+    const block = blocks[i]!
+    if (block.status === 'complete') continue
+    if (block.kind === 'fence') return [content.slice(block.start, block.end), null, null]
+    if (block.kind === 'math_block') math ??= content.slice(block.start, block.end)
+    if (block.kind === 'table') table ??= content.slice(block.start, block.end)
+  }
+  if (math) return [null, math, null]
+  if (pendingLineBelongsInTable(complete, pending, completeTokens)) return [null, null, null]
+  if (!table) {
+    const trimmed = pending.trimStart()
+    if (trimmed.startsWith('|') && trimmed.includes('|', 1)) table = pending
+  }
+  return [null, null, table]
 }
 
 function clearFormingDom(container: HTMLElement): void {

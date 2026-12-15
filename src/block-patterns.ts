@@ -1,43 +1,15 @@
 /** Shared block-level line patterns and fence helpers (tokenizer + renderer). */
 import { decodeHtmlEntities } from './entity-decoder.ts'
+import { readIndent } from './stream-core.ts'
 
 /** Width of a line's leading whitespace in columns, expanding tabs to 4-col stops. */
 export function leadingIndentWidth(line: string): number {
-  let col = 0
-  for (let i = 0; i < line.length; i++) {
-    const ch = line[i]
-    if (ch === ' ') col++
-    else if (ch === '\t') col += 4 - (col % 4)
-    else break
-  }
-  return col
+  return readIndent(line).col
 }
 
-/**
- * Remove up to four columns of leading indentation, expanding tabs to 4-col
- * stops. A tab that straddles the fourth column leaves its remainder as spaces
- * (CommonMark tab handling for indented code).
- */
+/** Remove up to four columns. The first tab always lands exactly at column four. */
 export function stripFourColumnIndent(line: string): string {
-  let col = 0
-  let i = 0
-  while (i < line.length && col < 4) {
-    const ch = line[i]
-    if (ch === ' ') {
-      col++
-      i++
-      continue
-    }
-    if (ch === '\t') {
-      const advance = 4 - (col % 4)
-      if (col + advance > 4) return ' '.repeat(col + advance - 4) + line.slice(i + 1)
-      col += advance
-      i++
-      continue
-    }
-    break
-  }
-  return line.slice(i)
+  return line.slice(readIndent(line, 0, 0, true).i)
 }
 
 // A backtick fence's info string may not contain backticks, but a tilde
@@ -60,21 +32,8 @@ function expandWhitespaceRun(
   i: number,
   col: number,
 ): { out: string; i: number; col: number } {
-  let out = ''
-  while (i < text.length) {
-    const ch = text[i]
-    if (ch === ' ') {
-      out += ' '
-      col++
-      i++
-    } else if (ch === '\t') {
-      const advance = 4 - (col % 4)
-      out += ' '.repeat(advance)
-      col += advance
-      i++
-    } else break
-  }
-  return { out, i, col }
+  const end = readIndent(text, i, col)
+  return { out: ' '.repeat(end.col - col), i: end.i, col: end.col }
 }
 
 /**

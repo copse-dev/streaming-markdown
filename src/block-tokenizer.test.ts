@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import {
   completeEndsInOpenTable,
   getIncompleteFenceSource,
+  getIncompleteTableSource,
+  getIncompleteMathSource,
   isAmbiguousBlockLine,
   isEmptyListItemLine,
   isGfmTableRowLine,
@@ -13,6 +15,7 @@ import {
   streamingHoldStart,
   tokenizeBlocks,
 } from './block-tokenizer.ts'
+import { withConfig } from './config.ts'
 import { splitCore } from '../tests/split-core.ts'
 
 describe('scanLines', () => {
@@ -277,6 +280,17 @@ describe('splitForStreaming (tokenizer #475)', () => {
   it('returns incomplete fence source while the closing fence is missing', () => {
     const source = 'intro\n```yaml\nstatic_resources:\n'
     assert.equal(getIncompleteFenceSource(source), '```yaml\nstatic_resources:\n')
+  })
+
+  it('looks up only the requested forming kind and skips completed blocks', () => {
+    const source = 'intro\n\n| A | B |\n'
+    const blocks = tokenizeBlocks(source)
+    assert.equal(getIncompleteTableSource(source, blocks), '| A | B |\n')
+    assert.equal(getIncompleteMathSource(source, blocks), null)
+    assert.equal(getIncompleteFenceSource(source, blocks), null)
+    withConfig({ mathSyntax: true }, () => {
+      assert.equal(getIncompleteMathSource('$$\nx'), '$$\nx')
+    })
   })
 
   it('holds unresolved inline emphasis inside an open paragraph', () => {

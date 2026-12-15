@@ -3,7 +3,6 @@
  */
 import {
   lastLinkRefDefStart,
-  streamingHoldStart,
   TABLE_SEP_RE,
   tokenizeBlocks,
   type BlockToken,
@@ -47,25 +46,21 @@ export interface StreamingSplitWithTokens extends StreamingSplit {
 
 type LineScanner = ReturnType<typeof createLineScanner>
 
+function splitAt(content: string, cut: number): StreamingSplit {
+  return { complete: content.slice(0, cut), pending: content.slice(cut) }
+}
+
 /** Split streamed content at the last newline (legacy helper). */
 export function splitAtLastNewline(content: string, scan = createLineScanner()): StreamingSplit {
-  const end = scan(content)
-  return { complete: content.slice(0, end), pending: content.slice(end) }
+  return splitAt(content, scan(content))
 }
 
 function splitOpenBlockAtLastNewline(
   block: BlockToken,
   content: string,
   scan: LineScanner,
-  extras: Partial<Omit<StreamingSplit, 'complete' | 'pending'>> = {},
 ): StreamingSplit {
-  const openText = content.slice(block.start)
-  const { complete: lineComplete, pending } = splitAtLastNewline(openText, scan)
-  return {
-    complete: content.slice(0, block.start) + lineComplete,
-    pending,
-    ...extras,
-  }
+  return splitAt(content, block.start + scan(content.slice(block.start)))
 }
 
 function splitOpenParagraph(block: BlockToken, content: string, scan: LineScanner): StreamingSplit {
@@ -73,25 +68,17 @@ function splitOpenParagraph(block: BlockToken, content: string, scan: LineScanne
   const inlineHold = pendingHoldIndex(openText)
 
   if (emphasisSpansNewline(openText) && inlineHold >= openText.length) {
-    return {
-      complete: content.slice(0, block.start),
-      pending: content.slice(block.start),
-    }
+    return splitAt(content, block.start)
   }
 
   if (inlineHold < openText.length) {
     const cut = block.start + inlineHold
     const held = openText.slice(inlineHold)
     const codeSpan = nextCodeSpan(held, 0)
-    const inlineCodeContinuation = codeSpan?.type === 'unclosed' && codeSpan.open === 0
-    return {
-      complete: content.slice(0, cut),
-      pending: content.slice(cut),
-      // pendingHoldIndex cuts exactly at an unresolved code opener when code
-      // is the earliest hold. The forming preview can then remain inline with
-      // the safe paragraph prefix instead of appearing as a sibling block.
-      ...(inlineCodeContinuation ? { inlineCodeContinuation: true } : {}),
-    }
+    const split = splitAt(content, cut)
+    // An unresolved opener can stay inline with its safe paragraph prefix.
+    if (codeSpan?.type === 'unclosed' && codeSpan.open === 0) split.inlineCodeContinuation = true
+    return split
   }
 
   const split = splitOpenBlockAtLastNewline(block, content, scan)
@@ -105,16 +92,11 @@ function splitOpenParagraph(block: BlockToken, content: string, scan: LineScanne
   return split
 }
 
-function openListItemFirstLine(block: BlockToken, content: string): string {
-  const slice = content.slice(block.start)
-  const nl = slice.indexOf('\n')
-  return nl === -1 ? slice : slice.slice(0, nl)
-}
-
 function splitOpenListItem(block: BlockToken, content: string, scan: LineScanner): StreamingSplit {
-  return splitOpenBlockAtLastNewline(block, content, scan, {
-    openListItemFirstLine: openListItemFirstLine(block, content),
-  })
+  const split = splitOpenBlockAtLastNewline(block, content, scan)
+  const end = content.indexOf('\n', block.start)
+  split.openListItemFirstLine = content.slice(block.start, end === -1 ? undefined : end)
+  return split
 }
 
 /**
@@ -130,33 +112,17 @@ function splitOpenListItem(block: BlockToken, content: string, scan: LineScanner
  */
 function splitOpenLinkRefRun(block: BlockToken, content: string): StreamingSplit {
   const cut = block.start + lastLinkRefDefStart(content.slice(block.start, block.end))
-  return {
-    complete: content.slice(0, cut),
-    pending: content.slice(cut),
-  }
+  return splitAt(content, cut)
 }
 
 function splitOpenTable(block: BlockToken, content: string, scan: LineScanner): StreamingSplit {
-  const openText = content.slice(block.start)
-  const lines = openText.split('\n')
-  const sepLine = lines[1]
-  if (!sepLine || !TABLE_SEP_RE.test(sepLine)) {
-    return {
-      complete: content.slice(0, block.start),
-      pending: openText,
-    }
+  // Only two terminated lines can establish a table. Avoid splitting
+  // every body row on every update once the separator has settled.
+  const header = content.indexOf('\n', block.start)
+  const end = header < 0 ? -1 : content.indexOf('\n', header + 1)
+  if (end < 0 || !TABLE_SEP_RE.test(content.slice(header + 1, end))) {
+    return splitAt(content, block.start)
   }
-
-  const headerSepEnd = (lines[0]?.length ?? 0) + 1 + sepLine.length
-  const afterSep = openText.slice(headerSepEnd)
-  // Hold header + separator until the separator line is newline-terminated.
-  if (!afterSep.startsWith('\n') && lines.length <= 2) {
-    return {
-      complete: content.slice(0, block.start),
-      pending: openText,
-    }
-  }
-
   return splitOpenBlockAtLastNewline(block, content, scan)
 }
 
@@ -228,11 +194,7 @@ function splitForStreamingCore(
     return splitOpenBlockAtLastNewline(firstOpen, content, scan)
   }
 
-  const holdStart = streamingHoldStart(blocks)
-  return {
-    complete: content.slice(0, holdStart),
-    pending: content.slice(holdStart),
-  }
+  return splitAt(content, firstOpen.start)
 }
 
 /**

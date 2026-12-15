@@ -41,7 +41,7 @@ test('real Chromium compares both built renderers under Trusted Types', async (t
     )
     const cases = [...streams(), ...heldOutStreams()]
     const count = await page.evaluate((frames) => window.compare(frames), cases)
-    assert.equal(count, cases.flat().length)
+    assert.equal(count, cases.flat().length + 4 * cases.length)
     t.diagnostic(count + ' Chromium updates')
   } finally {
     await browser.close()
