@@ -60,7 +60,7 @@ function isFormingPromotion(node: Element, next: Element): boolean {
  * same node type, and for elements the same tag and identical attribute list
  * (names, values, and order) — or a forming promotion ({@link isFormingPromotion}),
  * whose attributes the caller syncs. An href-only change can also reuse a
- * plain link with the same label. Children are reconciled separately.
+ * link with the same rendered label. Children are reconciled separately.
  */
 function canReuse(node: Node, next: Node): boolean {
   if (node.nodeType !== next.nodeType) return false
@@ -74,8 +74,7 @@ function canReuse(node: Node, next: Node): boolean {
         (live.tagName === 'A' &&
           live.attributes.length === 1 && live.hasAttribute('href') &&
           target.attributes.length === 1 && target.hasAttribute('href') &&
-          !live.firstElementChild && !target.firstElementChild &&
-          live.textContent === target.textContent))
+          live.innerHTML === target.innerHTML))
     )
   }
   if (node.nodeType === TEXT_NODE) return true
@@ -90,16 +89,45 @@ function canReuse(node: Node, next: Node): boolean {
  * A late definition turns one literal paragraph into text + link + text.
  * Resuming after finish can undo that decision. Move the label Text
  * atomically between the two shapes. Even an atomic move resets live Range
- * endpoints in Chromium, so translate both offsets, preserving direction.
+ * endpoints in Chromium and Firefox. Restore both in their original order.
  * Only the sanitized template supplies the new structure and attributes.
  */
 function keepLinkLabel(parent: Element, template: Element): boolean {
-  const opening = !parent.firstElementChild
+  const opening = parent.firstElementChild?.tagName !== 'A'
   const plain = opening ? parent : template
   const rich = opening ? template : parent
   const link = rich.firstElementChild
   if (link?.tagName !== 'A' || link.nextElementSibling || rich.childNodes.length > 3 ||
       !parent.moveBefore) return false
+  const selection = parent.ownerDocument.getSelection()
+  // A formatted label can already be a run of intact siblings between
+  // the literal opening and closing brackets. Align that run before the
+  // ordinary morph patches the two surrounding text nodes.
+  if (plain.firstElementChild && selection) {
+    if (!plain.firstChild?.nodeValue?.endsWith('[') ||
+        !plain.lastChild?.nodeValue?.startsWith(']')) return false
+    const run = Array.from(plain.childNodes).slice(1, -1)
+    if (run.length !== link.childNodes.length ||
+        !run.every((node, i) => node.isEqualNode(link.childNodes[i]!))) return false
+    const { anchorNode, anchorOffset, focusNode, focusOffset } = selection
+    // The literal paragraph has bracket text on both sides. Align the
+    // edges even for a standalone link or a link at a paragraph boundary.
+    if (!link.previousSibling) opening ? parent.firstChild!.remove() : parent.prepend('')
+    if (!link.nextSibling) opening ? parent.lastChild!.remove() : parent.append('')
+    if (opening) {
+      const target = parent.insertBefore(link.cloneNode(false) as Element, run[0]!)
+      for (const node of run) target.moveBefore(node, null)
+    } else {
+      while (link.firstChild) parent.moveBefore(link.firstChild, link)
+      link.remove()
+    }
+    if (anchorNode?.nodeType === TEXT_NODE && focusNode?.nodeType === TEXT_NODE &&
+        parent.contains(anchorNode) && parent.contains(focusNode)) {
+      selection.setBaseAndExtent(anchorNode, anchorOffset, focusNode, focusOffset)
+    }
+    // Continue the positional morph. The children are now aligned.
+    return false
+  }
   const label = link.firstChild as Text | null
   const literal = plain.firstChild as Text | null
   if (label?.nodeType !== TEXT_NODE || label.nextSibling ||
@@ -109,7 +137,6 @@ function keepLinkLabel(parent: Element, template: Element): boolean {
   const start = prefix.length + 1
   const delta = opening ? -start : start
   const text = opening ? literal : label
-  const selection = parent.ownerDocument.getSelection()
   const selected = selection?.anchorNode === text && selection.focusNode === text
   // Never move an endpoint away from a different word or across nodes.
   if (!selected && (selection?.anchorNode === text || selection?.focusNode === text)) return false

@@ -63,16 +63,47 @@ destination, rewinding to literal text, and resuming after EOF at every
 UTF-16 prefix of six payloads. The escaped-label case keeps the selection
 in a heading while following the committed label node through resolution.
 
-This DOM change is shared by both parser builds. For one literal paragraph
-and a single plain link, native `Element.moveBefore` can move the label
-between parents without disconnecting it. The renderer translates offsets
-within the label because Chromium resets range endpoints during the move.
-On hosts without atomic moves or for nested markup, multiple links or
-cross-node selections, the existing positional reconciliation remains.
-The guarantee starts at committed text. Rewinding far enough to remove
-the paragraph ends that lifetime.
+Both builds share the DOM adapter. Native `Element.moveBefore` lets it
+move a label without disconnecting it. Chromium and Firefox reset range
+endpoints during that move, so the adapter restores the original anchor and
+focus in their original order. One formatted label is supported when its
+contents are already complete sibling nodes between the bracket text nodes
+and match the sanitized link children exactly. The same nodes move back on
+rewind. Href-only corrections with identical rendered contents reuse the
+existing link even on engines without atomic movement.
 
-To run those two tests against an independent build, set
+For multiple links, partial text at the edges of a formatted label, or
+reparenting without native atomic movement, the positional reconciliation
+remains. The guarantee starts at committed text and ends if the paragraph
+is deleted.
+
+### Cross-engine checks
+
+After comparing the two builds, install the browsers matching Playwright
+and run the following from the package root.
+
+```sh
+npx --no-install playwright-core install firefox webkit chromium
+npm run test:vetch:selection
+```
+
+The test sets a backward selection from offset 4 in the italic word to
+offset 1 in the bold word. It holds references to both original text nodes,
+the intervening text and both formatting elements. One example starts with
+`See [**field** and *guide*][g] now.\n\nAfter.\n\n` and appends
+`[g]: /one` a character at a time. Finish, correct to `/two`, rewind to
+the original paragraph, finish, append the definition with a newline and
+finish twice. Repeat with the link at either or both paragraph edges.
+
+Every engine must retain both endpoints on href corrections and match the
+reference output, including the static render at every finish. On WebKit
+26.5 the first resolution at finish loses both nodes because the engine
+lacks `moveBefore`. The test runs all frames and reports that remaining
+reparenting failure as a TODO. There is no remove-and-reinsert shim.
+
+### Independent TypeScript comparison
+
+To run the comparisons against an independent build, set
 `VETCH_REFERENCE_DIST` to that build's dist directory. For example, after
 running `npm run test:vetch`, build a clean checkout of the shipping version
 with its locked dependencies and run the following from this checkout.
@@ -81,6 +112,7 @@ with its locked dependencies and run the following from this checkout.
 export VETCH_REFERENCE_DIST=/path/to/clean-checkout/dist
 node --import tsx --test vetch/payload.test.mjs
 npm run test:vetch:browser
+npm run test:vetch:selection
 ```
 
 The normal comparison uses the package's TypeScript build and compares
