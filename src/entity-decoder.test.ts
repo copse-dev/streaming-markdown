@@ -30,6 +30,13 @@ describe('built-in entity decoder (default)', () => {
     assert.equal(decodeHtmlEntities('&#x110000;'), '�') // above U+10FFFF
   })
 
+  it('matches HTML5 at each C1 position, including unmapped control codes', () => {
+    for (let i = 0x80; i <= 0x9f; i++) {
+      const token = `&#${i};`
+      assert.equal(decodeHtmlEntities(token), fullEntityDecoder(token))
+    }
+  })
+
   it('decodes the HTML4 named set', () => {
     assert.equal(decodeHtmlEntities('&copy; &AElig; &frac34; &mdash; &alpha;'), '© Æ ¾ — α')
   })
@@ -50,6 +57,7 @@ describe('built-in entity decoder (default)', () => {
   })
 
   it('every built-in name decodes byte-identically to the full HTML5 decoder', () => {
+    assert.equal(Object.keys(BUILTIN_NAMED_ENTITIES).length, 252)
     for (const name of Object.keys(BUILTIN_NAMED_ENTITIES)) {
       const token = `&${name};`
       assert.equal(
