@@ -35,6 +35,8 @@ delta. They cover both namespaces, duplicate labels and unpaired surrogates.
 The inline tests compare every start offset on short inputs, including
 backtick runs and lone surrogates. They also compare masks, pending holds,
 escape handling and rendered code. Long runs check the 16-bit boundary.
+Reference-label tests cover bracket escape parity, UTF-16 edge cases and
+whitespace, bounded chunk seams, first-wins definitions and exact URLs.
 
 For a standalone opt-in build, run `npm run build:vetch`. It recreates
 `vetch/target/package` from source. For a local consumer test, run
@@ -134,6 +136,11 @@ These are executable checks. This integration has no end-to-end Lean proof.
   and builds a detached Map in source order. Each view copies all sealed
   rows and quotes the suffix keys. Normalization, token collection and
   deduplication within the suffix remain TypeScript.
+* Link-reference label validation leaves JavaScript's whitespace rule and
+  all returned text unchanged. Rust decides only whether a bracket is
+  unescaped, carrying one bit across bounded 65,536-code-unit chunks. UTF-8
+  bytes for non-ASCII characters cannot become an escape or bracket.
+  Destination and title parsing are still in the host.
 
 ## Related work
 
@@ -162,7 +169,8 @@ These are executable checks. This integration has no end-to-end Lean proof.
 - [x] Classify ordered and bullet list markers, including streaming prefixes.
 - [ ] Move remaining block and inline tokenization and token classification into Rust.
 - [x] Check provisional labels against the sealed indexes in Rust without mutation.
-- [ ] Move definition parsing, normalization, within-suffix deduplication and payload storage.
+- [x] Check reference-label bracket escapes with the emitted scanner.
+- [ ] Move remaining definition parsing, normalization, within-suffix deduplication and payload storage.
 - [ ] Port string rendering and escaping with the same conformance baselines.
 - [ ] Emit typed DOM updates. Keep DOM lifecycle, React and callback execution in host adapters.
 - [ ] Port extension decisions for tables, alerts, math, diagrams and highlighting.

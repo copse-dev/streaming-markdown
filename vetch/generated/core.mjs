@@ -318,6 +318,41 @@ function $rust_list_marker(prefix) {
   return { end: end, delimiter: delimiter, number: number };
 }
 
+function $rust_scan_reference_brackets(bytes, escaped) {
+  $bytes(bytes);
+  $bool(escaped);
+  let v0, i, byte, v20;
+  i = 0;
+  $loop0: while (true) {
+    if (!(i < (bytes.length))) {
+      if (escaped) {
+        v0 = 2;
+      } else {
+        v0 = 0;
+      }
+      return v0;
+    }
+    v20 = $index(bytes, i);
+    byte = v20;
+    i = ($add(i, 1));
+    if (escaped) {
+      escaped = false;
+    } else {
+      if (byte === 92) {
+        escaped = true;
+      } else {
+        if (byte === 91) {
+          break $loop0;
+        }
+        if (byte === 93) {
+          break $loop0;
+        }
+      }
+    }
+  }
+  return 1;
+}
+
 function $rust_thematic_break(line) {
   $bytes(line);
   let v0, marker, count, offset, byte, v36, v38;
@@ -354,4 +389,4 @@ function $rust_thematic_break(line) {
   return false;
 }
 
-export { $rust_advance as advance, $rust_safe_prefix as safePrefix, $rust_code_span as codeSpan, $rust_definitions as definitions, $rust_definition_slot as definitionSlot, $rust_indent as indent, $rust_list_marker as listMarker, $rust_thematic_break as thematicBreak };
+export { $rust_advance as advance, $rust_safe_prefix as safePrefix, $rust_code_span as codeSpan, $rust_definitions as definitions, $rust_definition_slot as definitionSlot, $rust_indent as indent, $rust_list_marker as listMarker, $rust_scan_reference_brackets as scanReferenceBrackets, $rust_thematic_break as thematicBreak };

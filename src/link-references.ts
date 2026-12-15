@@ -1,6 +1,7 @@
 import { decodeHtmlEntities } from './entity-decoder.ts'
 import { canonicalizeEscapedPunctuation } from './backslash-escapes.ts'
 import { activeConfig } from './config.ts'
+import { hasUnescapedBrackets } from './stream-core.ts'
 
 /**
  * Whether link reference definitions are active for the current render (default
@@ -31,19 +32,6 @@ export type LinkReferenceMap = ReadonlyMap<string, LinkReference>
  */
 export function normalizeReferenceLabel(label: string): string {
   return label.replace(/\s+/g, ' ').trim().toLowerCase().toUpperCase()
-}
-
-/** True if `[` or `]` appears unescaped in the label content (a backslash escapes the next char). */
-function hasUnescapedBrackets(raw: string): boolean {
-  for (let i = 0; i < raw.length; i++) {
-    const ch = raw[i]
-    if (ch === '\\') {
-      i++
-      continue
-    }
-    if (ch === '[' || ch === ']') return true
-  }
-  return false
 }
 
 /**

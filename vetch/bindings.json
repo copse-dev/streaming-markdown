@@ -10,6 +10,7 @@
     "definitions": "definitions",
     "definition_slot": "definitionSlot",
     "safe_prefix": "safePrefix",
+    "scan_reference_brackets": "scanReferenceBrackets",
     "thematic_break": "thematicBreak"
   },
   "imports": {}

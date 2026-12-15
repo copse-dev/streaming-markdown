@@ -3,7 +3,7 @@ import type { BlockToken } from './block-tokenizer.ts'
 import { canExtendAcrossBlank, endsWithBlankLine } from './boundary-input.ts'
 import type { DefinitionIndex, DefinitionState } from './definition-index.ts'
 
-import { advance, codeSpan, definitions, definitionSlot, indent, listMarker, safePrefix, thematicBreak } from './generated/core.mjs'
+import { advance, codeSpan, definitions, definitionSlot, indent, listMarker, safePrefix, scanReferenceBrackets, thematicBreak } from './generated/core.mjs'
 
 const encoder = new TextEncoder()
 
@@ -151,4 +151,16 @@ export function readListMarker(line: string) {
     lastMarker = result
   }
   return result
+}
+
+/** Only ASCII escapes and brackets matter; the original label stays in JS. */
+export function hasUnescapedBrackets(raw: string): boolean {
+  if (!raw.includes('[') && !raw.includes(']')) return false
+  let escaped = false
+  for (let i = 0; i < raw.length; i += 65536) {
+    const scan = scanReferenceBrackets(encoder.encode(raw.slice(i, i + 65536)), escaped)
+    if (scan === 1) return true
+    escaped = scan === 2
+  }
+  return false
 }

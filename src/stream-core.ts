@@ -173,3 +173,16 @@ export function readListMarker(line: string) {
     number: marker[1] ? Number(marker[1]) : 0,
   }
 }
+
+/** True if `[` or `]` appears unescaped in the label content (a backslash escapes the next char). */
+export function hasUnescapedBrackets(raw: string): boolean {
+  for (let i = 0; i < raw.length; i++) {
+    const ch = raw[i]
+    if (ch === '\\') {
+      i++
+      continue
+    }
+    if (ch === '[' || ch === ']') return true
+  }
+  return false
+}
