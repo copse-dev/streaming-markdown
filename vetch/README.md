@@ -37,6 +37,8 @@ backtick runs and lone surrogates. They also compare masks, pending holds,
 escape handling and rendered code. Long runs check the 16-bit boundary.
 Reference-label tests cover bracket escape parity, UTF-16 edge cases and
 whitespace, bounded chunk seams, first-wins definitions and exact URLs.
+The payload tests compare both the definition and inline-link paths, including
+escapes, EOF, split delimiters, long inputs and custom entity decoder calls.
 
 For a standalone opt-in build, run `npm run build:vetch`. It recreates
 `vetch/target/package` from source. For a local consumer test, run
@@ -52,7 +54,25 @@ compare repeated finish calls, resuming and replacing the finished text.
 The live DOM suite additionally compares every mutation, DOM node lifetime
 and selection across real updates, including late definitions, footnotes,
 fences, math, tables and rewinds. It requires the settled heading text and
-selection to survive independently in both builds. This exercises the public
+selection to survive independently in both builds. Separate scenarios place
+a backwards selection inside the visible reference before a definition arrives.
+They compare text node identity, selection endpoints and content even when
+the reference renderer itself drops the selection. They also compare repeated
+finish calls and resume after EOF at every UTF-16 prefix of six payloads.
+
+To run those two tests against an independent build, set
+`VETCH_REFERENCE_DIST` to that build's dist directory. For example, after
+running `npm run test:vetch`, build a clean checkout of the shipping version
+with its locked dependencies and run the following from this checkout.
+
+```sh
+export VETCH_REFERENCE_DIST=/path/to/clean-checkout/dist
+node --import tsx --test vetch/payload.test.mjs
+npm run test:vetch:browser
+```
+
+The normal comparison uses the package's TypeScript build. A missing module
+in an explicitly selected directory fails the test. This exercises the public
 browser renderer, not the Electron application or its host decorations.
 
 ## Regenerate
@@ -146,8 +166,17 @@ These are executable checks. This integration has no end-to-end Lean proof.
   unescaped, carrying one bit across bounded 65,536-code-unit chunks. UTF-8
   bytes for non-ASCII characters cannot become an escape or bracket.
   Short candidates reuse a private buffer and pass the exact bytes written;
-  unused buffer contents are ignored. Destination and title parsing remain
-  in the host.
+  unused buffer contents are ignored.
+* Rust scans the destination and title boundaries for reference definitions
+  and inline links. A zero end is invalid unless the scanner requests a
+  longer prefix. The host starts with up to 64 UTF-16 units and doubles
+  on demand. Total projection work is linear in the token length plus
+  the initial window. A clamped byte per unit preserves ASCII delimiters.
+  U+2028 and U+2029 map to CR for JavaScript's escaped title rule. Only the
+  original string is sliced. Escape decoding, entity callbacks, whitespace
+  gaps, line-tail acceptance and title fallback on a separate line stay
+  in TypeScript. The bare destination EOF rule follows the shipping parser,
+  including open parentheses that would fail with trailing whitespace.
 
 ## Related work
 
@@ -180,6 +209,7 @@ These are executable checks. This integration has no end-to-end Lean proof.
 - [ ] Move remaining block and inline tokenization and token classification into Rust.
 - [x] Check provisional labels against the sealed indexes in Rust without mutation.
 - [x] Check reference-label bracket escapes with the emitted scanner.
+- [x] Scan reference and inline destinations and titles with the emitted parser.
 - [ ] Move remaining definition parsing, normalization, within-suffix deduplication and payload storage.
 - [ ] Port string rendering and escaping with the same conformance baselines.
 - [ ] Emit typed DOM updates. Keep DOM lifecycle, React and callback execution in host adapters.

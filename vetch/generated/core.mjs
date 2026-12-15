@@ -557,6 +557,149 @@ function $rust_list_marker(prefix) {
   return { end: end, delimiter: delimiter, number: number };
 }
 
+function $rust_payload_end(input, title, eof) {
+  $bytes(input);
+  $bool(title);
+  $bool(eof);
+  let v0, i, close, b, v18, depth, escaped, after_lf, end, v32, v80, v81, v82, more, v97, v99;
+  i = 0;
+  close = 0;
+  if ((input.length) !== 0) {
+    v97 = $index(input, 0);
+    b = v97;
+    if (title) {
+      if (b === 40) {
+        close = 41;
+      } else {
+        if (b === 34) {
+          v18 = b;
+          close = v18;
+        } else {
+          if (b === 39) {
+            v18 = b;
+            close = v18;
+          }
+        }
+      }
+    } else {
+      if (b === 60) {
+        close = 62;
+      }
+    }
+  }
+  if (close !== 0) {
+    i = 1;
+  }
+  depth = 0;
+  escaped = false;
+  after_lf = false;
+  end = 0;
+  $loop0: while (i < input.length) {
+    v99 = $index(input, i);
+    v32 = v99;
+    if (title) {
+      if (close === 0) {
+        break $loop0;
+      }
+    }
+    if (escaped) {
+      if (title) {
+        if (v32 === 10) {
+          break $loop0;
+        }
+        if (v32 === 13) {
+          break $loop0;
+        }
+      }
+      escaped = false;
+    } else {
+      if (v32 === 92) {
+        escaped = true;
+        after_lf = false;
+      } else {
+        if (close !== 0) {
+          if (v32 === close) {
+            end = ($add(i, 1));
+            break $loop0;
+          }
+          if (v32 === 10) {
+            if (!(title)) {
+              break $loop0;
+            }
+            if (after_lf) {
+              break $loop0;
+            }
+            after_lf = true;
+          } else {
+            if (v32 !== 32) {
+              if (v32 !== 9) {
+                if (close === 41) {
+                  if (v32 === 40) {
+                    break $loop0;
+                  }
+                }
+                after_lf = false;
+              }
+            }
+          }
+        } else {
+          if (v32 === 40) {
+            depth = ($add(depth, 1));
+          } else {
+            if (v32 === 41) {
+              if (depth === 0) {
+                end = i;
+                break $loop0;
+              }
+              depth = ($sub(depth, 1));
+            } else {
+              if (v32 === 32) {
+                v81 = depth;
+                v80 = v81 === 0;
+                if (v80) {
+                  v82 = i;
+                  end = v82;
+                }
+                break $loop0;
+              }
+              if (v32 === 10) {
+                v81 = depth;
+                v80 = v81 === 0;
+                if (v80) {
+                  v82 = i;
+                  end = v82;
+                }
+                break $loop0;
+              }
+              if (v32 === 9) {
+                v81 = depth;
+                v80 = v81 === 0;
+                if (v80) {
+                  v82 = i;
+                  end = v82;
+                }
+                break $loop0;
+              }
+            }
+          }
+        }
+      }
+    }
+    i = ($add(i, 1));
+  }
+  more = false;
+  if (i === (input.length)) {
+    if (eof) {
+      if (close === 0) {
+        end = i;
+      }
+    } else {
+      more = true;
+    }
+  }
+  return { end: end, more: more };
+}
+
 function $rust_scan_reference_brackets(bytes, len, escaped) {
   $bytes(bytes);
   $u32(len);
@@ -641,4 +784,4 @@ function $rust_thematic_break(line) {
   return false;
 }
 
-export { $rust_advance as advance, $rust_safe_prefix as safePrefix, $rust_code_span as codeSpan, $rust_definitions as definitions, $rust_definition_slot as definitionSlot, $rust_classify_fence as classifyFenceBytes, $rust_indent as indent, $rust_list_marker as listMarker, $rust_scan_reference_brackets as scanReferenceBrackets, $rust_thematic_break as thematicBreak };
+export { $rust_advance as advance, $rust_safe_prefix as safePrefix, $rust_code_span as codeSpan, $rust_definitions as definitions, $rust_definition_slot as definitionSlot, $rust_classify_fence as classifyFenceBytes, $rust_indent as indent, $rust_list_marker as listMarker, $rust_payload_end as payloadEnd, $rust_scan_reference_brackets as scanReferenceBrackets, $rust_thematic_break as thematicBreak };

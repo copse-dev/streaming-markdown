@@ -138,7 +138,7 @@
     "build": "npm run clean && tsc -p tsconfig.build.json && tsx scripts/build-mermaid-frame.mts",
     "build:vetch": "node vetch/stage.mjs",
     "generate:vetch": "bash vetch/generate.sh",
-    "test:vetch": "npm run build && npm run build:vetch && node --import tsx --test vetch/parity.test.mjs vetch/heldout.test.mjs vetch/preview.test.mjs vetch/indent.test.mjs vetch/code-span.test.mjs vetch/thematic.test.mjs vetch/list-marker.test.mjs vetch/reference-label.test.mjs vetch/fence.test.mjs",
+    "test:vetch": "npm run build && npm run build:vetch && node --import tsx --test vetch/parity.test.mjs vetch/heldout.test.mjs vetch/preview.test.mjs vetch/indent.test.mjs vetch/code-span.test.mjs vetch/thematic.test.mjs vetch/list-marker.test.mjs vetch/reference-label.test.mjs vetch/fence.test.mjs vetch/payload.test.mjs",
     "test:vetch:browser": "node --import tsx --test vetch/browser.test.mjs",
     "build:demo": "npm run build && rm -f docs/streaming-markdown.*.mjs && esbuild docs/browser-entry.mjs --bundle --splitting --external:katex --external:shiki --external:mermaid --format=esm --platform=browser --outdir=docs --out-extension:.js=.mjs --entry-names=streaming-markdown.browser --chunk-names=streaming-markdown.[name]-[hash] && tsx scripts/build-demo-assets.mts",
     "typecheck": "tsc -p tsconfig.json --noEmit",

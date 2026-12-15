@@ -111,6 +111,8 @@ export function heldOutStreams() {
   const cases = []
   for (const body of [
     '~~``a`b``~~ and ``` c\r\nd ``` [`link`](/url)\n',
+    'See [guide][SS] and [page](/a(b)c "next").\n\n[ẞ]: <./guide name>\n "a &amp; b"\n\n',
+    '[z] and [^z]\n\n[z]: /a\\)b (one\\)two)\n\n[^z]: [z]\n\n[Z]: /ignored\n',
     '1. α\n\n   continued\n\n2. 😀\n\nsettled\n\n',
     '    code\r\n\t\r\n    more\r\n\r\nend\n\n',
     '> quote\n>\n> continuation\n\n\nnext\n\n',

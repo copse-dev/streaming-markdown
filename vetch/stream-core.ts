@@ -3,7 +3,7 @@ import type { BlockToken } from './block-tokenizer.ts'
 import { canExtendAcrossBlank, endsWithBlankLine } from './boundary-input.ts'
 import type { DefinitionIndex, DefinitionState } from './definition-index.ts'
 
-import { classifyFenceBytes, advance, codeSpan, definitions, definitionSlot, indent, listMarker, safePrefix, scanReferenceBrackets, thematicBreak } from './generated/core.mjs'
+import { classifyFenceBytes, advance, codeSpan, definitions, definitionSlot, indent, listMarker, payloadEnd, safePrefix, scanReferenceBrackets, thematicBreak } from './generated/core.mjs'
 
 const encoder = new TextEncoder()
 
@@ -188,4 +188,19 @@ export function classifyFence(line: string): { start: number; width: number; clo
   const wire = line.replace(/[^\S \n]/gu, '\t')
   const result = classifyFenceBytes(encoder.encode(wire))
   return result.width ? result : null
+}
+
+/** Grow only for an open token. Never project the entire remaining document
+ * for each short link. Clamping keeps UTF-16 offsets and ASCII distinct. */
+export function linkPayloadEnd(source: string, start: number, title: boolean): number | null {
+  const remaining = source.length - start
+  for (let size = 64; ; size *= 2) {
+    const units = new Uint8ClampedArray(Math.min(size, remaining))
+    for (let i = 0; i < units.length; i++) {
+      const c = source.charCodeAt(start + i)
+      units[i] = c === 0x2028 || c === 0x2029 ? 13 : c
+    }
+    const { end, more } = payloadEnd(new Uint8Array(units.buffer), title, size >= remaining)
+    if (!more) return end ? start + end : null
+  }
 }

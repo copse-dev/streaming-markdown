@@ -5,6 +5,7 @@ mod definitions;
 mod fence;
 mod indent;
 mod list_marker;
+mod payload;
 mod reference_label;
 mod thematic;
 pub use boundary::safe_prefix;
@@ -13,6 +14,7 @@ pub use definitions::{definition_slot, definitions};
 pub use fence::classify_fence;
 pub use indent::indent;
 pub use list_marker::list_marker;
+pub use payload::payload_end;
 pub use reference_label::scan_reference_brackets;
 pub use thematic::thematic_break;
 
