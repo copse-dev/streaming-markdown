@@ -14,6 +14,7 @@
 // serialization byte-for-byte identical to a fresh parse.
 
 import { FORMING_FENCE_PRE_CLASS } from './fence-handlers.ts'
+import { updateCharacterData } from './streaming-text-dom.ts'
 import { setPresanitizedHtml } from './html-sink.ts'
 import type { SanitizedHtml } from './sanitize.ts'
 
@@ -101,9 +102,7 @@ function morphChildren(parent: Node, template: Node, offset = 0, trimTrailing = 
         syncAttributes(current as Element, next as Element)
         morphChildren(current, next)
       } else if (current.nodeType === TEXT_NODE || current.nodeType === COMMENT_NODE) {
-        if ((current as CharacterData).data !== (next as CharacterData).data) {
-          ;(current as CharacterData).data = (next as CharacterData).data
-        }
+        updateCharacterData(current as CharacterData, (next as CharacterData).data)
       }
     } else {
       // A reused slot must be replaced in place; a fresh append (no current)

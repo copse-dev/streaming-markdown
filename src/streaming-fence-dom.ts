@@ -5,6 +5,15 @@ import { fenceCodeClass, highlightFenceCode } from './highlight.ts'
 import { renderFencedBlock } from './render-blocks.ts'
 import { sanitizeRenderedMarkdown } from './sanitize.ts'
 import { setSanitizedHtml } from './html-sink.ts'
+import { morphElementChildrenFrom } from './streaming-dom-morph.ts'
+
+function syncSanitizedChildren(el: Element, html: string): void {
+  // Keep the configured sanitizer and Trusted Types sink, but parse off-DOM
+  // and reconcile rather than replacing the visible children on every chunk.
+  const template = el.cloneNode(false) as Element
+  setSanitizedHtml(template, html)
+  morphElementChildrenFrom(el, template, 0)
+}
 
 /** Build forming-fence HTML for the string streaming API. */
 export function buildFormingFenceHtml(source: string): string {
@@ -28,9 +37,8 @@ export function syncFormingFenceDom(container: HTMLElement, source: string): voi
       handler.forming.sync(container, code, lang)
       return
     }
-    // No incremental sync from the handler: fall back to replacing the
-    // container's HTML with the (sanitized) forming markup each update.
-    setSanitizedHtml(container, renderFencedBlock(lang, code, true))
+    // Without a handler-specific sync, reconcile its sanitized markup.
+    syncSanitizedChildren(container, renderFencedBlock(lang, code, true))
     return
   }
 
@@ -50,7 +58,7 @@ export function syncFormingFenceDom(container: HTMLElement, source: string): voi
   const codeEl = first && first.tagName === 'CODE' ? first : null
   if (codeEl) {
     codeEl.className = fenceCodeClass(lang)
-    setSanitizedHtml(codeEl, highlightFenceCode(code, lang))
+    syncSanitizedChildren(codeEl, highlightFenceCode(code, lang))
   }
 }
 

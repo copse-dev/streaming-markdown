@@ -207,3 +207,33 @@ describe('morphInnerHtml (minimal-patch primitive)', () => {
     assert.equal(el.innerHTML, '', 'empty html empties the container')
   })
 })
+
+it('preserves settled text and the selection while prose and a fence stream', () => {
+  const host = document.createElement('div')
+  const renderer = new StreamingMarkdownRenderer(host)
+  const prefix = '# Field notes\n\n'
+  renderer.update(prefix + 'first')
+  const heading = host.querySelector('h1')!
+  const headingText = heading.firstChild!
+  const prose = host.querySelector('p')!
+  const proseText = prose.firstChild!
+  const range = document.createRange()
+  range.setStart(proseText, 1)
+  range.setEnd(proseText, 4)
+  renderer.update(prefix + 'first second')
+  assert.equal(prose.firstChild, proseText)
+  assert.equal(range.toString(), 'irs')
+
+  const fence = prefix + 'first second\n\n\x60\x60\x60\nline'
+  renderer.update(fence)
+  const code = host.querySelector('.stream-forming code')!
+  const line = code.firstChild!
+  renderer.update(fence + ' two')
+  assert.equal(code.firstChild, line)
+  renderer.update(fence + ' two\n\x60\x60\x60\n')
+  renderer.finish()
+  assert.equal(host.querySelector('h1'), heading)
+  assert.equal(heading.firstChild, headingText)
+  assert.equal(headingText.textContent, 'Field notes')
+  assert.equal(host.querySelector('.stream-complete code')?.textContent, 'line two\n')
+})
