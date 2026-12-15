@@ -5,6 +5,7 @@ export function safePrefix(events: Uint8Array): number;
 export function codeSpan(input: Uint8Array, from: number): { open: number; width: number; close: number };
 export function definitions(): { readonly [$mapKind]: "u32" };
 export function definitionSlot(index: { readonly [$mapKind]: "u32" }, label: string, commit: boolean): number;
+export function classifyFenceBytes(line: Uint8Array): { start: number; width: number; closing: boolean };
 export function indent(chunk: Uint8Array, col: number, strip: boolean): { consumed: number; col: number };
 export function listMarker(prefix: Uint8Array): { end: number; delimiter: number; number: number };
 export function scanReferenceBrackets(bytes: Uint8Array, len: number, escaped: boolean): number;

@@ -49,6 +49,11 @@ because the CSP permits each policy name once. Each separate e2e run also
 exercises the package default policy. Tests compare exact streamed strings,
 at-rest HTML, live DOM and the identity of a settled heading while streaming. They also
 compare repeated finish calls, resuming and replacing the finished text.
+The live DOM suite additionally compares every mutation, DOM node lifetime
+and selection across real updates, including late definitions, footnotes,
+fences, math, tables and rewinds. It requires the settled heading text and
+selection to survive independently in both builds. This exercises the public
+browser renderer, not the Electron application or its host decorations.
 
 ## Regenerate
 
@@ -169,6 +174,9 @@ These are executable checks. This integration has no end-to-end Lean proof.
 - [x] Match closed and pending inline code delimiters in Rust.
 - [x] Classify thematic breaks without changing setext or list precedence.
 - [x] Classify ordered and bullet list markers, including streaming prefixes.
+- [x] Recognize opening and closing backtick/tilde fences in Rust. The host
+      maps ECMAScript whitespace, slices info strings, and retains language
+      decoding and rendering.
 - [ ] Move remaining block and inline tokenization and token classification into Rust.
 - [x] Check provisional labels against the sealed indexes in Rust without mutation.
 - [x] Check reference-label bracket escapes with the emitted scanner.

@@ -3,7 +3,7 @@ import type { BlockToken } from './block-tokenizer.ts'
 import { canExtendAcrossBlank, endsWithBlankLine } from './boundary-input.ts'
 import type { DefinitionIndex, DefinitionState } from './definition-index.ts'
 
-import { advance, codeSpan, definitions, definitionSlot, indent, listMarker, safePrefix, scanReferenceBrackets, thematicBreak } from './generated/core.mjs'
+import { classifyFenceBytes, advance, codeSpan, definitions, definitionSlot, indent, listMarker, safePrefix, scanReferenceBrackets, thematicBreak } from './generated/core.mjs'
 
 const encoder = new TextEncoder()
 
@@ -173,4 +173,19 @@ export function hasUnescapedBrackets(raw: string): boolean {
     escaped = scan === 2
   }
   return false
+}
+
+
+/** Rust decides delimiter width and validity. Keep only the host's exact
+ * ECMAScript whitespace mapping and original UTF-16 slicing here. */
+export function classifyFence(line: string): { start: number; width: number; closing: boolean } | null {
+  let start = 0
+  while (start < 3 && line[start] === ' ') start++
+  const marker = line[start]
+  if ((marker !== '`' && marker !== '~') || line[start + 1] !== marker || line[start + 2] !== marker) {
+    return null
+  }
+  const wire = line.replace(/[^\S \n]/gu, '\t')
+  const result = classifyFenceBytes(encoder.encode(wire))
+  return result.width ? result : null
 }

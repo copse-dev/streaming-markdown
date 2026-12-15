@@ -1,6 +1,6 @@
 /** Shared block-level line patterns and fence helpers (tokenizer + renderer). */
 import { decodeHtmlEntities } from './entity-decoder.ts'
-import { readIndent } from './stream-core.ts'
+import { classifyFence, readIndent } from './stream-core.ts'
 
 /** Width of a line's leading whitespace in columns, expanding tabs to 4-col stops. */
 export function leadingIndentWidth(line: string): number {
@@ -12,10 +12,7 @@ export function stripFourColumnIndent(line: string): string {
   return line.slice(readIndent(line, 0, 0, true).i)
 }
 
-// A backtick fence's info string may not contain backticks, but a tilde
-// fence's may contain anything — even ``` (spec 146).
-export const FENCE_OPEN_RE = /^ {0,3}(?:(`{3,})([^\n`]*)|(~{3,})([^\n]*?))\s*$/
-export const FENCE_CLOSE_RE = /^ {0,3}(`{3,}|~{3,})\s*$/
+export const isFenceOpen = (line: string): boolean => classifyFence(line) !== null
 
 /** ATX heading detection (tokenizer): `#` through `######` followed by space, tab, or EOL. */
 export const ATX_HEADING_DETECT_RE = /^ {0,3}(#{1,6})(?:[ \t]|$)/
@@ -87,10 +84,10 @@ export function stripAtxClosingHashes(title: string): string {
 }
 
 export function fenceMarker(line: string): { marker: string; len: number; info: string } | null {
-  const m = line.match(FENCE_OPEN_RE)
-  const marker = m?.[1] ?? m?.[3]
-  if (!marker) return null
-  return { marker, len: marker.length, info: ((m?.[1] ? m[2] : m?.[4]) ?? '').trim() }
+  const fence = classifyFence(line)
+  if (!fence) return null
+  const end = fence.start + fence.width
+  return { marker: line.slice(fence.start, end), len: fence.width, info: line.slice(end).trim() }
 }
 
 /** Number of leading spaces on the opening fence line (CommonMark allows 0–3). */
@@ -120,9 +117,8 @@ export function fenceInfoLanguage(info: string): string {
 }
 
 export function fenceCloses(marker: string, len: number, line: string): boolean {
-  const m = line.match(FENCE_CLOSE_RE)
-  if (!m?.[1] || m[1][0] !== marker[0]) return false
-  return m[1].length >= len
+  const fence = classifyFence(line)
+  return fence !== null && fence.closing && line[fence.start] === marker[0] && fence.width >= len
 }
 
 export function parseFenceSlice(slice: string): { lang: string; code: string } {
