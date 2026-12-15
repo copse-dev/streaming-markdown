@@ -24,8 +24,16 @@ test('reference labels preserve escape parity and ECMAScript whitespace', (t) =>
   for (const label of ['\ufeff', '\u2028', '\\'.repeat(65536) + ']', '\\'.repeat(65537) + ']', '😀'.repeat(33000) + '\\[']) {
     check(label)
   }
-  assert.throws(() => scanReferenceBrackets([], false), TypeError)
-  assert.throws(() => scanReferenceBrackets(Uint8Array.of(91), 1), TypeError)
+  assert.throws(() => scanReferenceBrackets([], 0, false), TypeError)
+  assert.throws(() => scanReferenceBrackets(Uint8Array.of(91), 1, 1), TypeError)
+  const scratch = Uint8Array.of(97, 91)
+  assert.equal(scanReferenceBrackets(scratch, 1, false), 0)
+  assert.equal(scanReferenceBrackets(scratch, 3, false), 3)
+  const escaped = 'ó'.repeat(122) + '\\['
+  check(escaped + ']')
+  check(escaped)
+  check(escaped + 'a'.repeat(4))
+  check(escaped + 'a'.repeat(5))
   const seam = 'a'.repeat(65535) + '\\'
   assert.equal(port.isValidReferenceLabel(seam + '['), true)
   assert.equal(port.isValidReferenceLabel(seam + '😀['), false)

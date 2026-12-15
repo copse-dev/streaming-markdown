@@ -153,12 +153,22 @@ export function readListMarker(line: string) {
   return result
 }
 
+// Short candidates use private scratch storage. The emitted Rust call is
+// synchronous and callback-free; only the bytes written for this label count.
+const referenceBytes = new Uint8Array(384)
+
 /** Only ASCII escapes and brackets matter; the original label stays in JS. */
 export function hasUnescapedBrackets(raw: string): boolean {
   if (!raw.includes('[') && !raw.includes(']')) return false
+  if (!raw.includes('\\')) return true
+  if (raw.length <= referenceBytes.length / 3) {
+    const { written } = encoder.encodeInto(raw, referenceBytes)
+    return scanReferenceBrackets(referenceBytes, written, false) === 1
+  }
   let escaped = false
   for (let i = 0; i < raw.length; i += 65536) {
-    const scan = scanReferenceBrackets(encoder.encode(raw.slice(i, i + 65536)), escaped)
+    const bytes = encoder.encode(raw.slice(i, i + 65536))
+    const scan = scanReferenceBrackets(bytes, bytes.length, escaped)
     if (scan === 1) return true
     escaped = scan === 2
   }

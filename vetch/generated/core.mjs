@@ -318,39 +318,52 @@ function $rust_list_marker(prefix) {
   return { end: end, delimiter: delimiter, number: number };
 }
 
-function $rust_scan_reference_brackets(bytes, escaped) {
+function $rust_scan_reference_brackets(bytes, len, escaped) {
   $bytes(bytes);
+  $u32(len);
   $bool(escaped);
-  let v0, i, byte, v20;
-  i = 0;
-  $loop0: while (true) {
-    if (!(i < (bytes.length))) {
-      if (escaped) {
-        v0 = 2;
-      } else {
-        v0 = 0;
-      }
-      return v0;
-    }
-    v20 = $index(bytes, i);
-    byte = v20;
-    i = ($add(i, 1));
-    if (escaped) {
-      escaped = false;
-    } else {
-      if (byte === 92) {
-        escaped = true;
-      } else {
-        if (byte === 91) {
-          break $loop0;
+  let v0, v4, i, byte, v26;
+  v4 = len;
+  if ((v4 > (bytes.length))) {
+    v0 = 3;
+  } else {
+    i = 0;
+    $loop0: while (true) {
+      if (i < v4) {
+        v26 = $index(bytes, i);
+        byte = v26;
+        i = ($add(i, 1));
+        if (escaped) {
+          escaped = false;
+          continue $loop0;
+        } else {
+          if (byte === 92) {
+            escaped = true;
+            continue $loop0;
+          } else {
+            if (byte === 91) {
+              break $loop0;
+            } else {
+              if (byte === 93) {
+                break $loop0;
+              } else {
+                continue $loop0;
+              }
+            }
+          }
         }
-        if (byte === 93) {
-          break $loop0;
+      } else {
+        if (escaped) {
+          v0 = 2;
+        } else {
+          v0 = 0;
         }
+        return v0;
       }
     }
+    v0 = 1;
   }
-  return 1;
+  return v0;
 }
 
 function $rust_thematic_break(line) {

@@ -140,7 +140,9 @@ These are executable checks. This integration has no end-to-end Lean proof.
   all returned text unchanged. Rust decides only whether a bracket is
   unescaped, carrying one bit across bounded 65,536-code-unit chunks. UTF-8
   bytes for non-ASCII characters cannot become an escape or bracket.
-  Destination and title parsing are still in the host.
+  Short candidates reuse a private buffer and pass the exact bytes written;
+  unused buffer contents are ignored. Destination and title parsing remain
+  in the host.
 
 ## Related work
 
