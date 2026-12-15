@@ -59,15 +59,23 @@ function isFormingPromotion(node: Element, next: Element): boolean {
  * Reusable iff the node can stand in for `next` without changing serialization:
  * same node type, and for elements the same tag and identical attribute list
  * (names, values, and order) — or a forming promotion ({@link isFormingPromotion}),
- * whose attributes the caller syncs. Children are reconciled separately.
+ * whose attributes the caller syncs. An href-only change can also reuse a
+ * plain link with the same label. Children are reconciled separately.
  */
 function canReuse(node: Node, next: Node): boolean {
   if (node.nodeType !== next.nodeType) return false
   if (node.nodeType === ELEMENT_NODE) {
+    const live = node as Element
+    const target = next as Element
     return (
-      (node as Element).tagName === (next as Element).tagName &&
-      (attributesEqual(node as Element, next as Element) ||
-        isFormingPromotion(node as Element, next as Element))
+      live.tagName === target.tagName &&
+      (attributesEqual(live, target) ||
+        isFormingPromotion(live, target) ||
+        (live.tagName === 'A' &&
+          live.attributes.length === 1 && live.hasAttribute('href') &&
+          target.attributes.length === 1 && target.hasAttribute('href') &&
+          !live.firstElementChild && !target.firstElementChild &&
+          live.textContent === target.textContent))
     )
   }
   if (node.nodeType === TEXT_NODE) return true
@@ -79,6 +87,50 @@ function canReuse(node: Node, next: Node): boolean {
 }
 
 /**
+ * A late definition turns one literal paragraph into text + link + text.
+ * Resuming after finish can undo that decision. Move the label Text
+ * atomically between the two shapes. Even an atomic move resets live Range
+ * endpoints in Chromium, so translate both offsets, preserving direction.
+ * Only the sanitized template supplies the new structure and attributes.
+ */
+function keepLinkLabel(parent: Element, template: Element): boolean {
+  const opening = !parent.firstElementChild
+  const plain = opening ? parent : template
+  const rich = opening ? template : parent
+  const link = rich.firstElementChild
+  if (link?.tagName !== 'A' || link.nextElementSibling || rich.childNodes.length > 3 ||
+      !parent.moveBefore) return false
+  const label = link.firstChild as Text | null
+  const literal = plain.firstChild as Text | null
+  if (label?.nodeType !== TEXT_NODE || label.nextSibling ||
+      literal?.nodeType !== TEXT_NODE || literal.nextSibling) return false
+  const prefix = link.previousSibling?.textContent ?? ''
+  if (!literal.data.startsWith(prefix + '[' + label.data + ']')) return false
+  const start = prefix.length + 1
+  const delta = opening ? -start : start
+  const text = opening ? literal : label
+  const selection = parent.ownerDocument.getSelection()
+  const selected = selection?.anchorNode === text && selection.focusNode === text
+  // Never move an endpoint away from a different word or across nodes.
+  if (!selected && (selection?.anchorNode === text || selection?.focusNode === text)) return false
+  const anchor = selected ? selection.anchorOffset + delta : 0
+  const focus = selected ? selection.focusOffset + delta : 0
+  if (opening && (Math.min(anchor, focus) < 0 || Math.max(anchor, focus) > label.length)) return false
+  if (opening) {
+    label.remove()
+    parent.append(...Array.from(template.childNodes))
+    link.moveBefore(text, null)
+    text.data = label.data
+  } else {
+    parent.moveBefore(text, null)
+    while (parent.firstChild !== text) parent.firstChild!.remove()
+    text.data = literal.data
+  }
+  if (selected) selection.setBaseAndExtent(text, anchor, text, focus)
+  return true
+}
+
+/**
  * Reconcile `parent`'s children in place so those from `offset` onward match
  * `template`'s children, reusing existing nodes wherever `canReuse` holds. Nodes
  * before `offset` are left untouched (used to protect a frozen prefix, #21).
@@ -86,6 +138,8 @@ function canReuse(node: Node, next: Node): boolean {
  * partially emptied and discarded by the caller.
  */
 function morphChildren(parent: Node, template: Node, offset = 0, trimTrailing = true): void {
+  if (!offset && trimTrailing && (parent as Element).tagName === 'P' &&
+      keepLinkLabel(parent as Element, template as Element)) return
   const nextChildren = Array.from(template.childNodes)
   for (let i = 0; i < nextChildren.length; i++) {
     const next = nextChildren[i]
@@ -97,7 +151,7 @@ function morphChildren(parent: Node, template: Node, offset = 0, trimTrailing = 
     }
     if (canReuse(current, next)) {
       if (current.nodeType === ELEMENT_NODE) {
-        // A no-op unless canReuse accepted a forming promotion.
+        // A no-op unless canReuse accepted a forming promotion or an href edit.
         syncAttributes(current as Element, next as Element)
         morphChildren(current, next)
       } else if (current.nodeType === TEXT_NODE || current.nodeType === COMMENT_NODE) {

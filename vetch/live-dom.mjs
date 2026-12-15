@@ -1,6 +1,6 @@
 // A real-browser trace of user-visible behavior. HTML alone cannot reveal
 // a subtree replacement, selection loss, or mutations in settled content.
-function trace(api, frames, policy, linkReferences) {
+function trace(api, frames, policy, linkReferences, preserve) {
   api.setDefaultConfig({
     trustedTypesPolicy: policy,
     sanitizerBackend: api.dompurifyBackend,
@@ -38,16 +38,28 @@ function trace(api, frames, policy, linkReferences) {
     })
     let input
     let selected
+    let unselected
+    let word
+    let paragraph
+    const settled = host.querySelector('p').firstChild
     for (const [method, tail, focus, expected] of frames) {
-      if (focus) {
-        // Put a backwards selection inside the actual text about to change.
-        // A rewrite may lose it in the shipping renderer. Compare that
-        // behavior too, including the lifetime of the original text node.
+      // The escaped-label fixture leaves the selection in the heading.
+      // Capture the literal Text before the link appears.
+      if (!unselected) {
+        unselected = Array.from(host.querySelectorAll('.stream-complete p:not(.stream-pending)')).find(
+          p => p.firstChild?.nodeType === Node.TEXT_NODE && p.firstChild.data === '[text][label[1]]',
+        )?.firstChild
+      }
+      if (focus && (!preserve || !selected)) {
+        // Reproduce the old control's repeated selections. On the patched
+        // renderer set it just once, before the first change to the link.
         const walker = document.createTreeWalker(host, NodeFilter.SHOW_TEXT)
         let node = walker.nextNode()
         while (node && !node.data.includes(focus)) node = walker.nextNode()
         if (!node) throw new Error('Missing visible selection target ' + focus)
         selected = node
+        paragraph = node.parentElement.closest('p')
+        word = focus
         const at = selected.data.indexOf(focus)
         selection.setBaseAndExtent(selected, at + focus.length, selected, at)
         if (selection.toString() !== focus) throw new Error('Failed to select ' + focus)
@@ -77,6 +89,25 @@ function trace(api, frames, policy, linkReferences) {
           (!selected && (selection.anchorNode !== anchor || selection.toString() !== 'ixe'))) {
         throw new Error('Settled heading text or selection disturbed: ' + JSON.stringify([method, tail]))
       }
+      if (settled !== host.querySelector('p').firstChild) throw new Error('Settled paragraph replaced')
+      if (preserve && selected) {
+        const at = selected.data.indexOf(word)
+        if (!selected.isConnected || !paragraph.contains(selected) || at < 0 ||
+            selection.anchorNode !== selected || selection.focusNode !== selected ||
+            selection.anchorOffset !== at + word.length || selection.focusOffset !== at ||
+            selection.toString() !== word) {
+          throw new Error('Lost label identity or backward selection ' + JSON.stringify([method, input]))
+        }
+      }
+      // A rewind into a partial pending paragraph drops the entire
+      // committed label. A later replacement starts a new lifetime.
+      if (unselected && !host.querySelector('.stream-complete p:nth-of-type(2):not(.stream-pending)')) {
+        unselected = undefined
+      }
+      const link = unselected && host.querySelector('a')
+      if (preserve && link && link.firstChild !== unselected) {
+        throw new Error('Detached label ' + JSON.stringify([method, input, unselected.data, link.outerHTML]))
+      }
       const mutations = observer.takeRecords().map(record => [
         record.type, id(record.target), record.attributeName, record.oldValue,
         Array.from(record.addedNodes, id), Array.from(record.removedNodes, id),
@@ -84,7 +115,7 @@ function trace(api, frames, policy, linkReferences) {
       log.push([
         host.innerHTML, contents(host), selectionState(), mutations,
         selected && [id(selected), selected.isConnected, selected.data],
-        api.renderStreamingMarkdown(input), atRest, host.innerText,
+        api.renderStreamingMarkdown(input), atRest, host.innerText, link && link.firstChild === unselected,
       ])
     }
     return log
@@ -95,20 +126,32 @@ function trace(api, frames, policy, linkReferences) {
   }
 }
 
-export function compareLiveDom(baseline, candidate, cases, policy) {
+export function compareLiveDom(baseline, candidate, cases, policy, shipping = false) {
   let steps = 0
   let mutations = 0
   let finishes = 0
   let selectedFrames = 0
   let retainedSelections = 0
+  let controlLosses = 0
+  let controlDetached = 0
+  let unselectedFrames = 0
   for (const [name, frames, enabled = true] of cases) {
-    const left = trace(baseline, frames, policy, enabled)
-    const right = trace(candidate, frames, policy, enabled)
+    const left = trace(baseline, frames, policy, enabled, !shipping)
+    const right = trace(candidate, frames, policy, enabled, true)
+    let diverged = false
     for (let i = 0; i < left.length; i++) {
+      // Once shipping drops a label or its selection, subsequent trace IDs
+      // and mutations no longer line up. Continue comparing all rendered
+      // outputs and enforcing the stronger identity checks above.
+      if (shipping && (left[i][8] === false || (left[i][4] && left[i][2][4] !== 'guide'))) {
+        diverged = true
+      }
+      if (right[i][8]) unselectedFrames++
       for (const [channel, label] of [
         'markup', 'node lifetimes', 'selection', 'mutations', 'selected text node',
         'streaming string', 'at-rest string', 'visible text',
       ].entries()) {
+        if (diverged && channel >= 1 && channel <= 4) continue
         if (JSON.stringify(left[i][channel]) !== JSON.stringify(right[i][channel])) {
           throw new Error(name + ' frame ' + i + ' differs in ' + label + ': ' + JSON.stringify(frames[i]))
         }
@@ -116,13 +159,15 @@ export function compareLiveDom(baseline, candidate, cases, policy) {
       if (frames[i][0] === 'finish') finishes++
       if (left[i][4]) {
         selectedFrames++
-        if (left[i][2][4] === 'guide') retainedSelections++
+        if (right[i][2][4] === 'guide') retainedSelections++
+        if (left[i][2][4] !== 'guide') controlLosses++
+        if (!left[i][4][1]) controlDetached++
       }
       steps++
-      mutations += left[i][3].length
+      mutations += right[i][3].length
     }
   }
-  return { steps, mutations, finishes, selectedFrames, retainedSelections }
+  return { steps, mutations, finishes, selectedFrames, retainedSelections, controlLosses, controlDetached, unselectedFrames }
 }
 
 export function liveCases() {
@@ -180,6 +225,19 @@ export function liveCases() {
       frames.push(['update', intro + body.slice(0, i), 'guide'], ['finish'])
     }
     streams.push(['EOF ' + body, frames])
+  }
+  // Select once. Let the definition settle on a real newline, then
+  // replace the destination, rewind to literal text and finish again.
+  for (const widths of [[1], [2, 9, 3, 1], [100]]) {
+    const body = '[ss]: /first\n\nMore.\n'
+    const frames = [['update', intro]]
+    for (let i = 0, j = 0; i < body.length; j++) {
+      i += widths[j % widths.length]
+      frames.push(['update', intro + body.slice(0, i), j ? undefined : 'guide'])
+    }
+    frames.push(['finish'], ['finish', intro + '[ss]: /other'], ['update', intro],
+      ['finish', intro + '[ss]: /again'], ['finish'])
+    streams.push(['one selection ' + widths, frames])
   }
   return streams
 }

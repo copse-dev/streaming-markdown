@@ -56,9 +56,21 @@ and selection across real updates, including late definitions, footnotes,
 fences, math, tables and rewinds. It requires the settled heading text and
 selection to survive independently in both builds. Separate scenarios place
 a backwards selection inside the visible reference before a definition arrives.
-They compare text node identity, selection endpoints and content even when
-the reference renderer itself drops the selection. They also compare repeated
-finish calls and resume after EOF at every UTF-16 prefix of six payloads.
+On both patched builds the test selects once and checks the original Text,
+its paragraph, both selection endpoints and the selected word on every
+update and finish. Separate traces exercise a resolved link changing its
+destination, rewinding to literal text, and resuming after EOF at every
+UTF-16 prefix of six payloads. The escaped-label case keeps the selection
+in a heading while following the committed label node through resolution.
+
+This DOM change is shared by both parser builds. For one literal paragraph
+and a single plain link, native `Element.moveBefore` can move the label
+between parents without disconnecting it. The renderer translates offsets
+within the label because Chromium resets range endpoints during the move.
+On hosts without atomic moves or for nested markup, multiple links or
+cross-node selections, the existing positional reconciliation remains.
+The guarantee starts at committed text. Rewinding far enough to remove
+the paragraph ends that lifetime.
 
 To run those two tests against an independent build, set
 `VETCH_REFERENCE_DIST` to that build's dist directory. For example, after
@@ -71,8 +83,14 @@ node --import tsx --test vetch/payload.test.mjs
 npm run test:vetch:browser
 ```
 
-The normal comparison uses the package's TypeScript build. A missing module
-in an explicitly selected directory fails the test. This exercises the public
+The normal comparison uses the package's TypeScript build and compares
+every trace channel. When comparing with an earlier shipping build, the
+harness reports frames with lost selections or disconnected selected text.
+After the first observed loss in a scenario, mutation sequences and generated
+node IDs can differ. It continues to check HTML, visible text and both string
+routes against the control and enforces label identity and selection on the
+patched side. A missing module in an explicitly selected directory fails
+the test. This exercises the public
 browser renderer, not the Electron application or its host decorations.
 
 ## Regenerate
