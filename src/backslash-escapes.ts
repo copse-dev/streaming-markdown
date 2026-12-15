@@ -16,7 +16,8 @@
  * span scanner (which runs on encoded text) ever sees it.
  */
 import { decodeHtmlEntities } from './entity-decoder.ts'
-import { ANGLE_AUTOLINK_VERBATIM_RE, nextCodeSpan } from './inline-code-spans.ts'
+import { ANGLE_AUTOLINK_VERBATIM_RE } from './inline-code-spans.ts'
+import { createCodeSpanScanner } from './stream-core.ts'
 
 const ESCAPED_BASE = 0xe000
 
@@ -70,12 +71,13 @@ export function trailingEntityHoldStart(s: string): number {
 
 /** Encode `\X` (X = ASCII punctuation) to inert PUA characters. Idempotent. */
 export function encodeBackslashEscapes(text: string): string {
+  const scan = createCodeSpanScanner(text)
   let out = ''
   let i = 0
   while (i < text.length) {
     const ch = text[i] ?? ''
     if (ch === '`') {
-      const span = nextCodeSpan(text, i)
+      const span = scan(i)
       if (span && span.type === 'closed' && span.open === i) {
         out += text.slice(i, span.closeEnd)
         i = span.closeEnd

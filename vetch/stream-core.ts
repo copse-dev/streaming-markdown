@@ -1,8 +1,9 @@
+import type { CodeSpanBoundary } from './inline-code-spans.ts'
 import type { BlockToken } from './block-tokenizer.ts'
 import { canExtendAcrossBlank, endsWithBlankLine } from './boundary-input.ts'
 import type { DefinitionIndex, DefinitionState } from './definition-index.ts'
 
-import { advance, definitions, definitionSlot, indent, safePrefix } from './generated/core.mjs'
+import { advance, codeSpan, definitions, definitionSlot, indent, safePrefix } from './generated/core.mjs'
 
 const encoder = new TextEncoder()
 
@@ -95,4 +96,30 @@ export function readIndent(text: string, i = 0, col = 0, strip = false) {
     if (strip) break
   }
   return { i, col }
+}
+
+/** One byte per UTF-16 unit, shared only within this pass. Clamping keeps
+ * U+0160 and unpaired surrogates with low byte 0x60 distinct from ASCII.
+ * Slice the original text. No decoded or normalized copy reaches the host. */
+export function createCodeSpanScanner(text: string) {
+  let bytes: Uint8Array | undefined
+  return (from: number): CodeSpanBoundary | null => {
+    if (!bytes) {
+      if (!text.includes('`')) return null
+      const units = new Uint8ClampedArray(text.length)
+      for (let i = 0; i < text.length; i++) units[i] = text.charCodeAt(i)
+      bytes = new Uint8Array(units.buffer)
+    }
+    const { open, width: runLen, close } = codeSpan(bytes, from)
+    if (!runLen) return null
+    if (!close) return { type: 'unclosed', open, runLen }
+    return {
+      type: 'closed',
+      open,
+      contentStart: open + runLen,
+      close,
+      closeEnd: close + runLen,
+      runLen,
+    }
+  }
 }

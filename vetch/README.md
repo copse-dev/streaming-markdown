@@ -32,6 +32,10 @@ The scanner assertions include the exact sealed tokens, offsets, reset
 signals and ordered definition views. The preview tests alternate snapshots
 and clear returned maps to check that the next seal still reports the correct
 delta. They cover both namespaces, duplicate labels and unpaired surrogates.
+The inline tests compare every start offset on short inputs, including
+backtick runs and lone surrogates. They also compare masks, pending holds,
+escape handling and rendered code. Long runs check the 16-bit boundary.
+
 For a standalone opt-in build, run `npm run build:vetch`. It recreates
 `vetch/target/package` from source. For a local consumer test, run
 `(cd vetch/target/package && npm pack --pack-destination ..)`. The private
@@ -83,6 +87,15 @@ These are executable checks. This integration has no end-to-end Lean proof.
   The host encodes windows of up to 64 UTF-16 units, or four when stripping
   a code indentation level. Text after the run is sliced from the original
   string. The fast path for a line without indentation needs no encoding.
+* The Rust inline scanner finds the first complete backtick run at or
+  after the requested offset and the next run of the same width. Zero
+  width means no opener. Zero close with a positive width means the run
+  is still open. A lookup can start inside a run. The host projects one
+  clamped byte per UTF-16 code unit only when the text contains a backtick.
+  Each pass shares its projection across lookups and then discards it.
+  Clamping avoids treating a non-ASCII low byte as punctuation. Escapes,
+  autolink priority, masking and slicing the original text remain in the
+  host. An unfinished span can be rescanned after an edit.
 * For each scanner pass the host classifies only the unsealed suffix in
   a fresh Uint8Array, one byte per token. It remembers the preceding
   nonblank kind even when open code precedes a blank (CommonMark 85).
@@ -132,7 +145,8 @@ These are executable checks. This integration has no end-to-end Lean proof.
 - [x] Rust-owned label indexes and first-wins handles for both definition kinds.
 - [x] Promote safe blank boundaries over the unsealed suffix in Rust.
 - [x] Count indentation and strip four columns for code, footnotes, quotes and lists.
-- [ ] Move block and inline tokenization and token classification into Rust.
+- [x] Match closed and pending inline code delimiters in Rust.
+- [ ] Move remaining block and inline tokenization and token classification into Rust.
 - [x] Check provisional labels against the sealed indexes in Rust without mutation.
 - [ ] Move definition parsing, normalization, within-suffix deduplication and payload storage.
 - [ ] Port string rendering and escaping with the same conformance baselines.

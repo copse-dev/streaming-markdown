@@ -9,6 +9,8 @@ export function streams() {
     '    Foo\n    ---\n\n    Foo\n---\n',
     'é\ud800\n\udc00 𝒜\n\n',
     'text *emphasis* and `code` [link](https://example.org)\n',
+    'start *``a`b\nc``* \\`x` Š\ud860\udc60`z`\n',
+    '<https://example.org/`x`> and `` a ` `` end\n',
     '- one\n  continued\n- two\n\n',
     '> [!NOTE]\n> quote\n> more\n\n',
     '~~~js\nconst value = 2\n~~~\n',
@@ -28,6 +30,11 @@ export function streams() {
   )
   cases.push(
     ['[a]: /one\n\n', '[a]: /one\n\n[a]\n', '[a]: /two\n\n[a]\n', '[a]\n'].map(
+      (tail) => anchor + tail,
+    ),
+  )
+  cases.push(
+    ['a `', 'a `x`', 'a `x``', 'a ``x``', 'a ``y``', 'a `', 'a `z`\n\nend'].map(
       (tail) => anchor + tail,
     ),
   )
@@ -103,6 +110,7 @@ export function heldOutStreams() {
   const anchor = '# Fixed\n\n'
   const cases = []
   for (const body of [
+    '~~``a`b``~~ and ``` c\r\nd ``` [`link`](/url)\n',
     '1. α\n\n   continued\n\n2. 😀\n\nsettled\n\n',
     '    code\r\n\t\r\n    more\r\n\r\nend\n\n',
     '> quote\n>\n> continuation\n\n\nnext\n\n',
