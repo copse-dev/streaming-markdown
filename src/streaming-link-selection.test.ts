@@ -55,3 +55,66 @@ it('retains a plain reference label on resolve, href correction, rewind and fini
     if (!before) Reflect.deleteProperty(Element.prototype, 'moveBefore')
   }
 })
+
+it('retains the formatted label and both backward endpoints across a late definition', () => {
+  const host = document.body.appendChild(document.createElement('div'))
+  const selection = document.getSelection()!
+  const before = Object.getOwnPropertyDescriptor(Element.prototype, 'moveBefore')
+  if (!before) {
+    // This only tests the renderer logic. The engine suite uses native DOM.
+    Object.defineProperty(Element.prototype, 'moveBefore', {
+      configurable: true,
+      value: Element.prototype.insertBefore,
+    })
+  }
+  try {
+    const renderer = new StreamingMarkdownRenderer(host)
+    const intro = '[**field** and *guide*][g]\n\nAfter.\n\n'
+    const full = intro + '[g]: /one'
+    renderer.update(intro)
+    const para = host.querySelector('p')!
+    const anchor = para.querySelector('em')!.firstChild!
+    const focus = para.querySelector('strong')!.firstChild!
+    const middle = focus.parentNode!.nextSibling
+    selection.setBaseAndExtent(anchor, 4, focus, 1)
+    for (const value of [full, full.replace('/one', '/two'), intro, full]) {
+      renderer.finish(value)
+      assert.equal(para.querySelector('em')!.firstChild, anchor)
+      assert.equal(para.querySelector('strong')!.firstChild, focus)
+      assert.equal(focus.parentNode!.nextSibling, middle)
+      assert.equal(selection.anchorNode, anchor)
+      assert.equal(selection.focusNode, focus)
+      assert.equal(selection.anchorOffset, 4)
+      assert.equal(selection.focusOffset, 1)
+      assert.equal(selection.toString(), 'ield and guid')
+    }
+    // A changed label is not interchangeable with the old subtree.
+    renderer.finish(intro.replace('field', 'new'))
+    assert.equal(para.innerHTML, '[<strong>new</strong> and <em>guide</em>][g]')
+  } finally {
+    selection.removeAllRanges()
+    host.remove()
+    if (!before) Reflect.deleteProperty(Element.prototype, 'moveBefore')
+  }
+})
+
+it('keeps both original endpoints on href edits without requiring atomic moves', () => {
+  const host = document.body.appendChild(document.createElement('div'))
+  const renderer = new StreamingMarkdownRenderer(host)
+  const selection = document.getSelection()!
+  try {
+    const full = 'See [**field** and *guide*][g] now.\n\n[g]: /one'
+    renderer.finish(full)
+    const anchor = host.querySelector('em')!.firstChild!
+    const focus = host.querySelector('strong')!.firstChild!
+    selection.setBaseAndExtent(anchor, 4, focus, 1)
+    renderer.finish(full.replace('/one', '/two'))
+    assert.equal(host.querySelector('a')!.getAttribute('href'), '/two')
+    assert.equal(selection.anchorNode, anchor)
+    assert.equal(selection.focusNode, focus)
+    assert.equal(selection.toString(), 'ield and guid')
+  } finally {
+    selection.removeAllRanges()
+    host.remove()
+  }
+})
