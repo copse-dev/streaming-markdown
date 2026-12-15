@@ -15,7 +15,7 @@ import {
 import {
   ATX_HEADING_DETECT_RE as ATX_HEADING_RE,
   expandListPrefixTabs,
-  FENCE_OPEN_RE,
+  isFenceOpen,
   fenceCloses,
   fenceMarker,
   leadingIndentWidth,
@@ -219,7 +219,7 @@ function endsTableBody(line: string): boolean {
   return (
     ATX_HEADING_RE.test(line) ||
     isThematicBreak(line) ||
-    FENCE_OPEN_RE.test(line) ||
+    isFenceOpen(line) ||
     isMathBlockInterruptLine(line) ||
     isListItemLine(line) ||
     BLOCKQUOTE_RE.test(line)
@@ -1108,7 +1108,7 @@ export function isAmbiguousBlockLine(line: string): boolean {
   if (/^ {4}/.test(line)) return true
   if (ATX_HEADING_RE.test(line)) return true
   if (isThematicBreak(line)) return true
-  if (FENCE_OPEN_RE.test(line)) return true
+  if (isFenceOpen(line)) return true
   if (isMathSyntaxEnabled() && mathBlockOpenCandidate(line) !== null) return true
   if (isListItemLine(line)) return true
   if (BLOCKQUOTE_RE.test(line)) return true

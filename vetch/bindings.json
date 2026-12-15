@@ -11,7 +11,8 @@
     "definition_slot": "definitionSlot",
     "safe_prefix": "safePrefix",
     "scan_reference_brackets": "scanReferenceBrackets",
-    "thematic_break": "thematicBreak"
+    "thematic_break": "thematicBreak",
+    "classify_fence": "classifyFenceBytes"
   },
   "imports": {}
 }

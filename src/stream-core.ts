@@ -186,3 +186,15 @@ export function hasUnescapedBrackets(raw: string): boolean {
   }
   return false
 }
+
+
+// Reference regex for the normal TypeScript build (CommonMark 146).
+const FENCE_OPEN_RE = /^ {0,3}(?:(`{3,})([^\n`]*)|(~{3,})([^\n]*?))\s*$/
+
+export function classifyFence(line: string): { start: number; width: number; closing: boolean } | null {
+  const match = FENCE_OPEN_RE.exec(line)
+  const run = match?.[1] ?? match?.[3]
+  if (!run) return null
+  const start = line.indexOf(run[0]!)
+  return { start, width: run.length, closing: line.slice(start + run.length).trim() === '' }
+}

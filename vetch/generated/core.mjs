@@ -195,6 +195,245 @@ function $rust_definition_slot(index, label, commit) {
   return 0;
 }
 
+function $rust_classify_fence(line) {
+  $bytes(line);
+  let v0, invalid, i, v16, start, marker, v29, v30, v31, v32, v33, v34, v35, v36, v37, v38, v39, width, v41, v42, v43, v44, v45, closing, newline, v48, v49, v50, v51, v52, b, v54, v55, v56, v57, v58, v59, v60, v61, v62, v63, v64, v65, v66, v67, v68, v69, v70, v72, v74, v76, v78, v80, v82;
+  invalid = { start: 0, width: 0, closing: false };
+  i = 0;
+  $loop0: while (i < line.length) {
+    if (!($lt(i, 3))) {
+      break $loop0;
+    }
+    v72 = $index(line, i);
+    if (!((v72) === 32)) {
+      break $loop0;
+    }
+    i = ($add(i, 1));
+  }
+  v16 = (i >= (line.length));
+  if (v16) {
+    v0 = invalid;
+  } else {
+    start = i;
+    v82 = $index(line, i);
+    marker = v82;
+    if (marker !== 96) {
+      if (marker !== 126) {
+        v0 = invalid;
+      } else {
+        $loop0: while (true) {
+          v31 = i;
+          v30 = v31;
+          v33 = line;
+          v32 = v33.length;
+          v29 = v30 < v32;
+          if (v29) {
+            v37 = i;
+            v36 = v37;
+            v74 = $index(line, v36);
+            v35 = v74;
+            v38 = marker;
+            v34 = v35 === v38;
+            if (v34) {
+              v39 = $add(i, 1);
+              i = v39;
+              continue $loop0;
+            } else {
+              break $loop0;
+            }
+          } else {
+            break $loop0;
+          }
+        }
+        v41 = i;
+        v42 = start;
+        v43 = $sub(v41, v42);
+        width = v43;
+        v45 = width;
+        v44 = $lt(v45, 3);
+        if (v44) {
+          v0 = invalid;
+        } else {
+          closing = true;
+          newline = false;
+          $loop0: while (true) {
+            v50 = i;
+            v49 = v50;
+            v52 = line;
+            v51 = v52.length;
+            v48 = v49 < v51;
+            if (!(v48)) {
+              v68 = start;
+              v69 = width;
+              v70 = closing;
+              return { start: v68, width: v69, closing: v70 };
+            }
+            v55 = i;
+            v54 = v55;
+            v76 = $index(line, v54);
+            b = v76;
+            v57 = b;
+            v56 = v57 === 10;
+            if (v56) {
+              newline = true;
+              v67 = $add(i, 1);
+              i = v67;
+              continue $loop0;
+            } else {
+              v59 = b;
+              v58 = v59 !== 32;
+              if (v58) {
+                v61 = b;
+                v60 = v61 !== 9;
+                if (v60) {
+                  v62 = newline;
+                  if (v62) {
+                    break $loop0;
+                  } else {
+                    v64 = b;
+                    v63 = v64 === 96;
+                    if (v63) {
+                      v66 = marker;
+                      v65 = v66 === 96;
+                      if (v65) {
+                        break $loop0;
+                      } else {
+                        closing = false;
+                        v67 = $add(i, 1);
+                        i = v67;
+                        continue $loop0;
+                      }
+                    } else {
+                      closing = false;
+                      v67 = $add(i, 1);
+                      i = v67;
+                      continue $loop0;
+                    }
+                  }
+                } else {
+                  v67 = $add(i, 1);
+                  i = v67;
+                  continue $loop0;
+                }
+              } else {
+                v67 = $add(i, 1);
+                i = v67;
+                continue $loop0;
+              }
+            }
+          }
+          v0 = invalid;
+        }
+      }
+    } else {
+      $loop0: while (true) {
+        v31 = i;
+        v30 = v31;
+        v33 = line;
+        v32 = v33.length;
+        v29 = v30 < v32;
+        if (v29) {
+          v37 = i;
+          v36 = v37;
+          v78 = $index(line, v36);
+          v35 = v78;
+          v38 = marker;
+          v34 = v35 === v38;
+          if (v34) {
+            v39 = $add(i, 1);
+            i = v39;
+            continue $loop0;
+          } else {
+            break $loop0;
+          }
+        } else {
+          break $loop0;
+        }
+      }
+      v41 = i;
+      v42 = start;
+      v43 = $sub(v41, v42);
+      width = v43;
+      v45 = width;
+      v44 = $lt(v45, 3);
+      if (v44) {
+        v0 = invalid;
+      } else {
+        closing = true;
+        newline = false;
+        $loop0: while (true) {
+          v50 = i;
+          v49 = v50;
+          v52 = line;
+          v51 = v52.length;
+          v48 = v49 < v51;
+          if (!(v48)) {
+            v68 = start;
+            v69 = width;
+            v70 = closing;
+            return { start: v68, width: v69, closing: v70 };
+          }
+          v55 = i;
+          v54 = v55;
+          v80 = $index(line, v54);
+          b = v80;
+          v57 = b;
+          v56 = v57 === 10;
+          if (v56) {
+            newline = true;
+            v67 = $add(i, 1);
+            i = v67;
+            continue $loop0;
+          } else {
+            v59 = b;
+            v58 = v59 !== 32;
+            if (v58) {
+              v61 = b;
+              v60 = v61 !== 9;
+              if (v60) {
+                v62 = newline;
+                if (v62) {
+                  break $loop0;
+                } else {
+                  v64 = b;
+                  v63 = v64 === 96;
+                  if (v63) {
+                    v66 = marker;
+                    v65 = v66 === 96;
+                    if (v65) {
+                      break $loop0;
+                    } else {
+                      closing = false;
+                      v67 = $add(i, 1);
+                      i = v67;
+                      continue $loop0;
+                    }
+                  } else {
+                    closing = false;
+                    v67 = $add(i, 1);
+                    i = v67;
+                    continue $loop0;
+                  }
+                }
+              } else {
+                v67 = $add(i, 1);
+                i = v67;
+                continue $loop0;
+              }
+            } else {
+              v67 = $add(i, 1);
+              i = v67;
+              continue $loop0;
+            }
+          }
+        }
+        v0 = invalid;
+      }
+    }
+  }
+  return v0;
+}
+
 function $rust_indent(chunk, col, strip) {
   $bytes(chunk);
   $u32(col);
@@ -402,4 +641,4 @@ function $rust_thematic_break(line) {
   return false;
 }
 
-export { $rust_advance as advance, $rust_safe_prefix as safePrefix, $rust_code_span as codeSpan, $rust_definitions as definitions, $rust_definition_slot as definitionSlot, $rust_indent as indent, $rust_list_marker as listMarker, $rust_scan_reference_brackets as scanReferenceBrackets, $rust_thematic_break as thematicBreak };
+export { $rust_advance as advance, $rust_safe_prefix as safePrefix, $rust_code_span as codeSpan, $rust_definitions as definitions, $rust_definition_slot as definitionSlot, $rust_classify_fence as classifyFenceBytes, $rust_indent as indent, $rust_list_marker as listMarker, $rust_scan_reference_brackets as scanReferenceBrackets, $rust_thematic_break as thematicBreak };
