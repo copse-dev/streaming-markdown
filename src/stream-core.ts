@@ -198,3 +198,57 @@ export function classifyFence(line: string): { start: number; width: number; clo
   const start = line.indexOf(run[0]!)
   return { start, width: run.length, closing: line.slice(start + run.length).trim() === '' }
 }
+
+const TITLE_TOKEN_RES = [/^"((?:\\.|[^"\\])*)"/, /^'((?:\\.|[^'\\])*)'/, /^\(((?:\\.|[^()\\])*)\)/]
+
+/** Exclusive UTF-16 end of a destination or a delimited title. */
+export function linkPayloadEnd(source: string, start: number, title: boolean): number | null {
+  if (title) {
+    const slice = source.slice(start)
+    for (const re of TITLE_TOKEN_RES) {
+      const m = re.exec(slice)
+      if (m?.[1] !== undefined) {
+        if (/\n[ \t]*\n/.test(m[1])) return null
+        return start + m[0].length
+      }
+    }
+    return null
+  }
+  if (source[start] === '<') {
+    let i = start + 1
+    while (i < source.length) {
+      if (source[i] === '\n') return null
+      if (source[i] === '\\' && i + 1 < source.length) {
+        i += 2
+        continue
+      }
+      if (source[i] === '>') {
+        return i + 1
+      }
+      i++
+    }
+    return null
+  }
+
+  let i = start
+  let parenDepth = 0
+  while (i < source.length) {
+    const ch = source[i]
+    if (ch === '\\' && i + 1 < source.length) {
+      i += 2
+      continue
+    }
+    if (ch === '(') parenDepth++
+    else if (ch === ')') {
+      if (parenDepth > 0) parenDepth--
+      else break
+    } else if (ch === ' ' || ch === '\n' || ch === '\t') {
+      // Whitespace ends a bare destination; inside parentheses it means the
+      // parens can never balance, so the destination is invalid.
+      if (parenDepth > 0) return null
+      break
+    }
+    i++
+  }
+  return i === start ? null : i
+}

@@ -1,7 +1,7 @@
 import { decodeHtmlEntities } from './entity-decoder.ts'
 import { canonicalizeEscapedPunctuation } from './backslash-escapes.ts'
 import { activeConfig } from './config.ts'
-import { hasUnescapedBrackets } from './stream-core.ts'
+import { hasUnescapedBrackets, linkPayloadEnd } from './stream-core.ts'
 
 /**
  * Whether link reference definitions are active for the current render (default
@@ -94,8 +94,6 @@ export function encodeHrefForOutput(href: string): string {
   return percentEncodeHref(decodeHtmlCharRefs(href))
 }
 
-const TITLE_TOKEN_RES = [/^"((?:\\.|[^"\\])*)"/, /^'((?:\\.|[^'\\])*)'/, /^\(((?:\\.|[^()\\])*)\)/]
-
 /** A blank line — the one thing neither a label, a title, nor a whitespace gap may span. */
 const BLANK_LINE_RE = /\n[ \t]*\n/
 
@@ -104,18 +102,9 @@ const BLANK_LINE_RE = /\n[ \t]*\n/
  * `at`. Titles may span lines but not blank lines (spec 197).
  */
 function parseTitleToken(source: string, at: number): { title: string; end: number } | null {
-  const slice = source.slice(at)
-  for (const re of TITLE_TOKEN_RES) {
-    const m = re.exec(slice)
-    if (m?.[1] !== undefined) {
-      if (BLANK_LINE_RE.test(m[1])) return null
-      return {
-        title: decodeHtmlCharRefs(decodeDestinationEscapes(m[1])),
-        end: at + m[0].length,
-      }
-    }
-  }
-  return null
+  const end = linkPayloadEnd(source, at, true)
+  if (end === null) return null
+  return { title: decodeHtmlCharRefs(decodeDestinationEscapes(source.slice(at + 1, end - 1))), end }
 }
 
 /**
@@ -140,45 +129,10 @@ function skipTitleGap(source: string, from: number): number | null {
 
 /** Parse a link destination (angle-bracketed or bare) with no title attached. */
 function parseBareDestination(source: string, start: number): { href: string; end: number } | null {
-  if (source[start] === '<') {
-    let i = start + 1
-    while (i < source.length) {
-      if (source[i] === '\n') return null
-      if (source[i] === '\\' && i + 1 < source.length) {
-        i += 2
-        continue
-      }
-      if (source[i] === '>') {
-        return { href: decodeDestinationEscapes(source.slice(start + 1, i)), end: i + 1 }
-      }
-      i++
-    }
-    return null
-  }
-
-  let i = start
-  let parenDepth = 0
-  while (i < source.length) {
-    const ch = source[i]
-    if (ch === '\\' && i + 1 < source.length) {
-      i += 2
-      continue
-    }
-    if (ch === '(') parenDepth++
-    else if (ch === ')') {
-      if (parenDepth > 0) parenDepth--
-      else break
-    } else if (ch === ' ' || ch === '\n' || ch === '\t') {
-      // Whitespace ends a bare destination; inside parentheses it means the
-      // parens can never balance, so the destination is invalid.
-      if (parenDepth > 0) return null
-      break
-    }
-    i++
-  }
-  const raw = source.slice(start, i)
-  if (raw === '') return null
-  return { href: decodeDestinationEscapes(raw), end: i }
+  const end = linkPayloadEnd(source, start, false)
+  if (end === null) return null
+  const trim = source[start] === '<' ? 1 : 0
+  return { href: decodeDestinationEscapes(source.slice(start + trim, end - trim)), end }
 }
 
 function parseBracketedLabel(source: string, start: number): { label: string; end: number } | null {

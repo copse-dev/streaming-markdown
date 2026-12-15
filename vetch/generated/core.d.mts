@@ -8,5 +8,6 @@ export function definitionSlot(index: { readonly [$mapKind]: "u32" }, label: str
 export function classifyFenceBytes(line: Uint8Array): { start: number; width: number; closing: boolean };
 export function indent(chunk: Uint8Array, col: number, strip: boolean): { consumed: number; col: number };
 export function listMarker(prefix: Uint8Array): { end: number; delimiter: number; number: number };
+export function payloadEnd(input: Uint8Array, title: boolean, eof: boolean): { end: number; more: boolean };
 export function scanReferenceBrackets(bytes: Uint8Array, len: number, escaped: boolean): number;
 export function thematicBreak(line: Uint8Array): boolean;

@@ -9,6 +9,7 @@
     "list_marker": "listMarker",
     "definitions": "definitions",
     "definition_slot": "definitionSlot",
+    "payload_end": "payloadEnd",
     "safe_prefix": "safePrefix",
     "scan_reference_brackets": "scanReferenceBrackets",
     "thematic_break": "thematicBreak",
