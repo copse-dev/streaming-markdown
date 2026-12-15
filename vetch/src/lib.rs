@@ -1,8 +1,10 @@
 //! Offsets are UTF-16 code units into the original JS string, never UTF-8 bytes.
 mod boundary;
+mod code_span;
 mod definitions;
 mod indent;
 pub use boundary::safe_prefix;
+pub use code_span::code_span;
 pub use definitions::{definition_slot, definitions};
 pub use indent::indent;
 

@@ -1,3 +1,4 @@
+import type { CodeSpanBoundary } from './inline-code-spans.ts'
 import type { BlockToken } from './block-tokenizer.ts'
 import { canExtendAcrossBlank, endsWithBlankLine } from './boundary-input.ts'
 import type { DefinitionIndex, DefinitionState } from './definition-index.ts'
@@ -121,4 +122,34 @@ export function readIndent(text: string, i = 0, col = 0, strip = false) {
     i++
   }
   return { i, col }
+}
+
+/** Next code span at or after `from`, or null when no opener remains. */
+function nextCodeSpan(s: string, from: number): CodeSpanBoundary | null {
+  let i = from
+  while (i < s.length && s[i] !== '`') i++
+  if (i >= s.length) return null
+
+  let j = i
+  while (j < s.length && s[j] === '`') j++
+  const runLen = j - i
+
+  let k = j
+  while (k < s.length) {
+    if (s[k] !== '`') {
+      k++
+      continue
+    }
+    let m = k
+    while (m < s.length && s[m] === '`') m++
+    if (m - k === runLen) {
+      return { type: 'closed', open: i, contentStart: j, close: k, closeEnd: m, runLen }
+    }
+    k = m
+  }
+  return { type: 'unclosed', open: i, runLen }
+}
+
+export function createCodeSpanScanner(text: string) {
+  return (from: number) => nextCodeSpan(text, from)
 }

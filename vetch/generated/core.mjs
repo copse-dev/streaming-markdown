@@ -1,5 +1,5 @@
 // Generated from Charon LLBC.
-import { addU32 as $add } from "./scalar.mjs";
+import { addU32 as $add, subU32 as $sub, ltU32 as $lt, gtU32 as $gt } from "./scalar.mjs";
 
 function $bool(value) {
   if (typeof value !== "boolean") throw new TypeError("Expected a Rust bool");
@@ -117,6 +117,48 @@ function $rust_safe_prefix(events) {
   return safe;
 }
 
+function $rust_code_span(input, from) {
+  $bytes(input);
+  $u32(from);
+  let v0, open, width, close, start, run, v44, v46;
+  open = 0;
+  width = 0;
+  close = 0;
+  $loop0: while (from < input.length) {
+    v46 = $index(input, from);
+    if ((v46) === 96) {
+      start = from;
+      from = ($add(from, 1));
+      $loop1: while (true) {
+        if (from < (input.length)) {
+          v44 = $index(input, from);
+          if ((v44) !== 96) {
+            break $loop1;
+          } else {
+            from = ($add(from, 1));
+            continue $loop1;
+          }
+        } else {
+          break $loop1;
+        }
+      }
+      run = ($sub(from, start));
+      if (width === 0) {
+        open = start;
+        width = run;
+      } else {
+        if (width === run) {
+          close = start;
+          break $loop0;
+        }
+      }
+    } else {
+      from = ($add(from, 1));
+    }
+  }
+  return { open: open, width: width, close: close };
+}
+
 function $rust_definitions() {
   let v0;
   return $newMap($maps.u32);
@@ -167,4 +209,4 @@ function $rust_indent(chunk, col, strip) {
   return { consumed: consumed, col: col };
 }
 
-export { $rust_advance as advance, $rust_safe_prefix as safePrefix, $rust_definitions as definitions, $rust_definition_slot as definitionSlot, $rust_indent as indent };
+export { $rust_advance as advance, $rust_safe_prefix as safePrefix, $rust_code_span as codeSpan, $rust_definitions as definitions, $rust_definition_slot as definitionSlot, $rust_indent as indent };

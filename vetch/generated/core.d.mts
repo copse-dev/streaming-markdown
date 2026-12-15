@@ -2,6 +2,7 @@
 declare const $mapKind: unique symbol;
 export function advance(chunk: Uint8Array, units: number, complete: number): { units: number; complete: number };
 export function safePrefix(events: Uint8Array): number;
+export function codeSpan(input: Uint8Array, from: number): { open: number; width: number; close: number };
 export function definitions(): { readonly [$mapKind]: "u32" };
 export function definitionSlot(index: { readonly [$mapKind]: "u32" }, label: string, commit: boolean): number;
 export function indent(chunk: Uint8Array, col: number, strip: boolean): { consumed: number; col: number };

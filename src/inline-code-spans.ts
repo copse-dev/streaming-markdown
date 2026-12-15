@@ -1,5 +1,7 @@
 /** CommonMark inline code spans (`\`…\``). Shared by emphasis masking and HTML render. */
 
+import { createCodeSpanScanner } from './stream-core.ts'
+
 /**
  * Angle autolink (`<scheme:…>` / `<email@host>`). Autolinks and code spans
  * bind with equal precedence and the LEFTMOST construct wins (spec 346), so
@@ -27,38 +29,18 @@ export type CodeSpanBoundary =
     }
   | { type: 'unclosed'; open: number; runLen: number }
 
-/** Next code span at or after `from`, or null when no opener remains. */
+/** One-off lookup for the pending tail. Full passes share one reader. */
 export function nextCodeSpan(s: string, from: number): CodeSpanBoundary | null {
-  let i = from
-  while (i < s.length && s[i] !== '`') i++
-  if (i >= s.length) return null
-
-  let j = i
-  while (j < s.length && s[j] === '`') j++
-  const runLen = j - i
-
-  let k = j
-  while (k < s.length) {
-    if (s[k] !== '`') {
-      k++
-      continue
-    }
-    let m = k
-    while (m < s.length && s[m] === '`') m++
-    if (m - k === runLen) {
-      return { type: 'closed', open: i, contentStart: j, close: k, closeEnd: m, runLen }
-    }
-    k = m
-  }
-  return { type: 'unclosed', open: i, runLen }
+  return createCodeSpanScanner(s)(from)
 }
 
 /** Mark interior of closed inline code spans; unclosed span → unresolvedAt. */
 export function scanCodeSpans(s: string): { mask: boolean[]; unresolvedAt: number | null } {
+  const scan = createCodeSpanScanner(s)
   const mask = new Array<boolean>(s.length).fill(false)
   let i = 0
   while (i < s.length) {
-    const span = nextCodeSpan(s, i)
+    const span = scan(i)
     if (!span) break
     if (span.type === 'unclosed') return { mask, unresolvedAt: span.open }
     for (let p = span.open; p < span.closeEnd; p++) mask[p] = true
@@ -72,6 +54,7 @@ export function scanCodeSpans(s: string): { mask: boolean[]; unresolvedAt: numbe
  * next run of exactly N backticks. Interior line endings collapse to spaces.
  */
 export function renderInlineCode(text: string): string {
+  const scan = createCodeSpanScanner(text)
   let out = ''
   let i = 0
   while (i < text.length) {
@@ -88,7 +71,7 @@ export function renderInlineCode(text: string): string {
       i++
       continue
     }
-    const span = nextCodeSpan(text, i)
+    const span = scan(i)
     /* c8 ignore start -- unreachable: nextCodeSpan only returns null when there
        is no backtick at/after `i`, but this line is reached only when
        `text[i] === '`'` (guarded above), so `span` is always non-null here. */
