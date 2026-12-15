@@ -27,7 +27,7 @@ test('real Chromium compares both built renderers under Trusted Types', async (t
           { ...oldApi, dompurifyBackend }, { ...newApi, dompurifyBackend }, frames, policy
         )
         window.compareLiveDom = cases => compareLiveDom(
-          { ...oldApi, dompurifyBackend }, { ...newApi, dompurifyBackend }, cases, policy
+          { ...oldApi, dompurifyBackend }, { ...newApi, dompurifyBackend }, cases, policy, ${Boolean(process.env.VETCH_REFERENCE_DIST)}
         )
       `,
       resolveDir: process.cwd(),
@@ -57,7 +57,8 @@ test('real Chromium compares both built renderers under Trusted Types', async (t
     assert.equal(trace.steps, live.reduce((n, [, frames]) => n + frames.length, 0))
     assert.ok(trace.mutations > 0, 'the exercised scenarios must update the DOM')
     assert.ok(trace.finishes > 100 && trace.selectedFrames > 100)
-    assert.ok(trace.retainedSelections > 0)
+    assert.ok(trace.unselectedFrames > 0)
+    assert.equal(trace.retainedSelections, trace.selectedFrames)
     t.diagnostic(JSON.stringify(trace))
   } finally {
     await browser.close()
