@@ -340,6 +340,17 @@ function tryFootnoteDefBlock(lines: ScannedLine[], i: number): number | null {
   return j
 }
 
+/** A run ends at the first invalid definition, including a footnote
+ * when footnotes are enabled. Both the tokenizer and splitter use this. */
+function linkRefEnd(source: string, offset: number): number | null {
+  let k = offset
+  while (source[k] === ' ' && k - offset < 4) k++
+  if (k - offset > 3 || source[k] !== '[') return null
+  if (source[k + 1] === '^' && isFootnoteDefLine(source.slice(offset))) return null
+  const def = parseLinkReferenceDefinitionAt(source, k)
+  return def && isValidReferenceLabel(def.label) ? def.end : null
+}
+
 function tryLinkRefDefBlock(lines: ScannedLine[], i: number): number | null {
   if (!isLinkReferencesEnabled()) return null
   const startLine = lines[i]
@@ -376,20 +387,11 @@ function tryLinkRefDefBlock(lines: ScannedLine[], i: number): number | null {
   let offset = 0
   let consumedLines = 0
   while (offset < buf.length && consumedLines < runLines) {
-    let k = offset
-    let indent = 0
-    while (buf[k] === ' ' && indent < 4) {
-      k++
-      indent++
-    }
-    if (indent > 3 || buf[k] !== '[') break
-    // A footnote definition (#72) ends the run of link reference definitions.
-    if (buf[k + 1] === '^' && isFootnoteDefLine(buf.slice(offset))) break
-    const def = parseLinkReferenceDefinitionAt(buf, k)
-    if (!def || !isValidReferenceLabel(def.label)) break
-    const segment = buf.slice(offset, def.end)
+    const end = linkRefEnd(buf, offset)
+    if (end === null) break
+    const segment = buf.slice(offset, end)
     consumedLines += (segment.match(/\n/g)?.length ?? 0) + (segment.endsWith('\n') ? 0 : 1)
-    offset = def.end
+    offset = end
   }
   if (consumedLines === 0) return null
   return i + consumedLines
@@ -420,24 +422,10 @@ export function lastLinkRefDefStart(runText: string): number {
   let offset = 0
   let lastStart = 0
   while (offset < runText.length) {
-    let k = offset
-    let indent = 0
-    while (runText[k] === ' ' && indent < 4) {
-      k++
-      indent++
-    }
-    /* c8 ignore next -- conservative guard mirroring tryLinkRefDefBlock: the
-       block token's extent is exactly its parsed definitions, so re-parsing the
-       same slice cannot hit a non-definition segment. */
-    if (indent > 3 || runText[k] !== '[') break
-    /* c8 ignore next -- same: a footnote definition ends the run before the
-       token is ever produced, so it cannot appear inside `runText`. */
-    if (runText[k + 1] === '^' && isFootnoteDefLine(runText.slice(offset))) break
-    const def = parseLinkReferenceDefinitionAt(runText, k)
-    /* c8 ignore next -- same conservative mirror; see above. */
-    if (!def || !isValidReferenceLabel(def.label)) break
+    const end = linkRefEnd(runText, offset)
+    if (end === null) break
     lastStart = offset
-    offset = def.end
+    offset = end
   }
   return lastStart
 }
@@ -1055,52 +1043,24 @@ export function pendingLineBelongsInTable(
   return pending.includes('|') && completeEndsInOpenTable(complete, completeTokens)
 }
 
-/**
- * Source slice for a table block that is not yet `complete` (forming or open body).
- * Pass `tokens` (`tokenizeBlocks(content)`) to reuse an existing tokenization (#21).
- */
-export function getIncompleteTableSource(content: string, tokens?: BlockToken[]): string | null {
-  const blocks = tokens ?? tokenizeBlocks(content)
-  for (let i = blocks.length - 1; i >= 0; i--) {
-    const block = blocks[i]
-    if (block?.kind === 'table' && block.status !== 'complete') {
-      return content.slice(block.start, block.end)
+/** Find the last forming or open block of the requested kind. Callers
+ * with existing tokens can skip a full tokenization on every frame. */
+function incompleteSource(kind: BlockKind) {
+  return (content: string, blocks = tokenizeBlocks(content)): string | null => {
+    for (let i = blocks.length - 1; i >= 0; i--) {
+      const block = blocks[i]
+      if (block?.kind === kind && block.status !== 'complete') {
+        return content.slice(block.start, block.end)
+      }
     }
+    return null
   }
-  return null
 }
 
-/**
- * Source slice for a fenced code block that is not yet `complete`.
- * Pass `tokens` (`tokenizeBlocks(content)`) to reuse an existing tokenization (#21).
- */
-export function getIncompleteFenceSource(content: string, tokens?: BlockToken[]): string | null {
-  const blocks = tokens ?? tokenizeBlocks(content)
-  for (let i = blocks.length - 1; i >= 0; i--) {
-    const block = blocks[i]
-    if (block?.kind === 'fence' && block.status !== 'complete') {
-      return content.slice(block.start, block.end)
-    }
-  }
-  return null
-}
+export const getIncompleteTableSource = /* @__PURE__ */ incompleteSource('table')
+export const getIncompleteFenceSource = /* @__PURE__ */ incompleteSource('fence')
+export const getIncompleteMathSource = /* @__PURE__ */ incompleteSource('math_block')
 
-/**
- * Source slice for a display-math block that is not yet `complete` (#70).
- * Pass `tokens` (`tokenizeBlocks(content)`) to reuse an existing tokenization (#21).
- */
-export function getIncompleteMathSource(content: string, tokens?: BlockToken[]): string | null {
-  const blocks = tokens ?? tokenizeBlocks(content)
-  for (let i = blocks.length - 1; i >= 0; i--) {
-    const block = blocks[i]
-    if (block?.kind === 'math_block' && block.status !== 'complete') {
-      return content.slice(block.start, block.end)
-    }
-  }
-  return null
-}
-
-/** Split a GFM table row into cell strings (leading/trailing pipes optional). */
 /** GFM table column alignment from the delimiter row's `:` markers. */
 export type TableAlign = 'left' | 'right' | 'center' | null
 

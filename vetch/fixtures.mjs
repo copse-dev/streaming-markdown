@@ -79,6 +79,19 @@ export function checkFrames(baseline, candidate, cases, trustedTypesPolicy) {
         throw new Error('DOM at ' + JSON.stringify(frame))
       updates++
     }
+    // A completed stream can still be resumed or corrected by the host.
+    const tail = frames.at(-1)
+    for (const [method, input] of [
+      ['finish', undefined],
+      ['finish', undefined],
+      ['update', tail + '\n\n> \tresumed'],
+      ['finish', '# Fixed\n\n1.\tcorrected'],
+    ]) {
+      for (const renderer of renderers) renderer[method](input)
+      if (hosts[0].innerHTML !== hosts[1].innerHTML)
+        throw new Error(method + ' after ' + JSON.stringify(tail))
+      updates++
+    }
     for (const host of hosts) host.remove()
   }
   return updates
