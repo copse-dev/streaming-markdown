@@ -2,7 +2,7 @@
  * Block-level markdown tokenizer (#475). Identifies block boundaries and whether
  * each block is complete, open (unfinished), or ambiguous (needs more input).
  */
-import { isThematicBreak } from './stream-core.ts'
+import { isThematicBreak, readListMarker } from './stream-core.ts'
 import {
   isLinkReferencesEnabled,
   isValidReferenceLabel,
@@ -70,37 +70,28 @@ export interface ScannedLine {
   terminated: boolean
 }
 
-// A list marker must be followed by a space/tab or the line end (empty item,
-// #281/#283). Not `\s`: that matches NBSP, which is NOT marker whitespace —
-// `* a *` is a paragraph, not a list (spec 353).
-const UNORDERED_LIST_ITEM_RE = /^ {0,3}[-*+](?:[ \t]|$)/
-const ORDERED_LIST_MARKER_RE = /^ {0,3}(\d{1,9})([.)])(?:[ \t]|$)/
-const LIST_ITEM_RE = /^ {0,3}(?:(?:[-*+])(?:[ \t]|$)|(?:\d{1,9}[.)](?:[ \t]|$)))/
-const EMPTY_LIST_ITEM_RE = /^ {0,3}(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)/
 const BLOCKQUOTE_RE = /^ {0,3}> ?/
 const SETEXT_UNDERLINE_RE = /^ {0,3}(=+|-+)\s*$/
 export const TABLE_SEP_RE = /^\s*\|?\s*:?-{1,}:?\s*(\|\s*:?-{1,}:?\s*)*\|?\s*$/
 
 /** Parse a valid ordered-list marker (1–9 digits); returns null for invalid markers like 10-digit #266. */
 export function parseOrderedListMarker(line: string): number | null {
-  const m = line.match(ORDERED_LIST_MARKER_RE)
-  if (!m?.[1]) return null
-  return parseInt(m[1], 10)
+  const marker = readListMarker(line)
+  return marker && (marker.delimiter === 46 || marker.delimiter === 41) ? marker.number : null
 }
 
 export function orderedListMarkerDelimiter(line: string): '.' | ')' | null {
-  const m = line.match(ORDERED_LIST_MARKER_RE)
-  const d = m?.[2]
-  if (d === '.' || d === ')') return d
-  return null
+  const delimiter = readListMarker(line)?.delimiter
+  return delimiter === 46 ? '.' : delimiter === 41 ? ')' : null
 }
 
 export function isUnorderedListItemLine(line: string): boolean {
-  return UNORDERED_LIST_ITEM_RE.test(line)
+  const delimiter = readListMarker(line)?.delimiter
+  return delimiter === 45 || delimiter === 42 || delimiter === 43
 }
 
 export function isListItemLine(line: string): boolean {
-  return isUnorderedListItemLine(line) || parseOrderedListMarker(line) !== null
+  return readListMarker(line) !== null
 }
 
 export function unorderedListMarkerChar(line: string): '-' | '*' | '+' | null {
@@ -112,9 +103,8 @@ export function unorderedListMarkerChar(line: string): '-' | '*' | '+' | null {
 
 /** True when a list marker line has no content after the marker (empty item, #281/#283/#315). */
 export function isEmptyListItemLine(line: string): boolean {
-  const m = line.match(EMPTY_LIST_ITEM_RE)
-  if (!m) return false
-  return line.slice(m[0].length).trim() === ''
+  const marker = readListMarker(line)
+  return marker !== null && line.slice(marker.end).trim() === ''
 }
 
 /**
@@ -231,7 +221,7 @@ function endsTableBody(line: string): boolean {
     isThematicBreak(line) ||
     FENCE_OPEN_RE.test(line) ||
     isMathBlockInterruptLine(line) ||
-    LIST_ITEM_RE.test(line) ||
+    isListItemLine(line) ||
     BLOCKQUOTE_RE.test(line)
   )
 }
@@ -326,7 +316,7 @@ function tryFootnoteDefBlock(lines: ScannedLine[], i: number): number | null {
     if (
       isFootnoteDefLine(next.text) ||
       ATX_HEADING_RE.test(next.text) ||
-      LIST_ITEM_RE.test(next.text) ||
+      isListItemLine(next.text) ||
       BLOCKQUOTE_RE.test(next.text) ||
       fenceMarker(next.text) ||
       isMathBlockInterruptLine(next.text) ||
@@ -369,7 +359,7 @@ function tryLinkRefDefBlock(lines: ScannedLine[], i: number): number | null {
     if (
       j > i &&
       (ATX_HEADING_RE.test(line.text) ||
-        LIST_ITEM_RE.test(line.text) ||
+        isListItemLine(line.text) ||
         BLOCKQUOTE_RE.test(line.text) ||
         fenceMarker(line.text) ||
         isMathBlockInterruptLine(line.text) ||
@@ -520,7 +510,7 @@ function keepsFlatParagraphOpen(s: string): boolean {
     SETEXT_UNDERLINE_RE.test(s) ||
     ATX_HEADING_RE.test(s) ||
     isThematicBreak(s) ||
-    LIST_ITEM_RE.test(s) ||
+    isListItemLine(s) ||
     BLOCKQUOTE_RE.test(s) ||
     fenceMarker(s) !== null ||
     isMathBlockInterruptLine(s) ||
@@ -798,7 +788,7 @@ export function tokenizeBlocks(source: string): BlockToken[] {
         if (!BLOCKQUOTE_RE.test(next.text)) {
           if (
             ATX_HEADING_RE.test(next.text) ||
-            LIST_ITEM_RE.test(next.text) ||
+            isListItemLine(next.text) ||
             fenceMarker(next.text) ||
             isMathBlockInterruptLine(next.text) ||
             isThematicBreak(next.text)
@@ -922,7 +912,7 @@ export function tokenizeBlocks(source: string): BlockToken[] {
       if (
         ATX_HEADING_RE.test(next.text) ||
         isThematicBreak(next.text) ||
-        (LIST_ITEM_RE.test(next.text) &&
+        (isListItemLine(next.text) &&
           // An empty list item cannot interrupt a paragraph (#285).
           !isEmptyListItemLine(next.text) &&
           !orderedMarkerContinuesParagraph(lines[j - 1]?.text ?? '', next.text)) ||
@@ -1120,7 +1110,7 @@ export function isAmbiguousBlockLine(line: string): boolean {
   if (isThematicBreak(line)) return true
   if (FENCE_OPEN_RE.test(line)) return true
   if (isMathSyntaxEnabled() && mathBlockOpenCandidate(line) !== null) return true
-  if (LIST_ITEM_RE.test(line)) return true
+  if (isListItemLine(line)) return true
   if (BLOCKQUOTE_RE.test(line)) return true
   if (isGfmTableRowLine(line)) return true
   return false

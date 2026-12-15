@@ -160,3 +160,16 @@ const THEMATIC_BREAK_RE = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/
 export function isThematicBreak(line: string): boolean {
   return THEMATIC_BREAK_RE.test(line)
 }
+
+// Only space, tab and end of line delimit a list marker. NBSP is content.
+const LIST_MARKER_RE = /^ {0,3}(?:(\d{1,9})([.)])|([-*+]))(?=[ \t]|$)/
+
+export function readListMarker(line: string) {
+  const marker = LIST_MARKER_RE.exec(line)
+  if (!marker) return null
+  return {
+    end: marker[0].length,
+    delimiter: (marker[2] ?? marker[3]!).charCodeAt(0),
+    number: marker[1] ? Number(marker[1]) : 0,
+  }
+}

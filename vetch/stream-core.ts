@@ -3,7 +3,7 @@ import type { BlockToken } from './block-tokenizer.ts'
 import { canExtendAcrossBlank, endsWithBlankLine } from './boundary-input.ts'
 import type { DefinitionIndex, DefinitionState } from './definition-index.ts'
 
-import { advance, codeSpan, definitions, definitionSlot, indent, safePrefix, thematicBreak } from './generated/core.mjs'
+import { advance, codeSpan, definitions, definitionSlot, indent, listMarker, safePrefix, thematicBreak } from './generated/core.mjs'
 
 const encoder = new TextEncoder()
 
@@ -130,4 +130,13 @@ export function isThematicBreak(line: string): boolean {
   const first = line.charCodeAt(i)
   return (first === 45 || first === 42 || first === 95)
     && thematicBreak(encoder.encode(line.slice(i)))
+}
+
+export function readListMarker(line: string) {
+  let i = 0
+  while (i < 3 && line.charCodeAt(i) === 32) i++
+  const first = line.charCodeAt(i)
+  if (!(first >= 48 && first <= 57 || first === 45 || first === 42 || first === 43)) return null
+  const result = listMarker(encoder.encode(line.slice(0, 14)))
+  return result.end ? result : null
 }

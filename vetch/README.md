@@ -101,6 +101,11 @@ These are executable checks. This integration has no end-to-end Lean proof.
   least three identical markers appear and only ASCII spaces or tabs separate
   them. The tokenizer still owns block precedence, including setext headings,
   list interruptions and preserving provisional lines while streaming.
+* One list-marker classifier replaces four tokenizer patterns. Rust reads at
+  most the first 14 UTF-16 units, enough for three leading spaces, nine
+  digits, a marker and its following separator. Marker consumption is ASCII
+  only. The host still determines whether the rest is empty, expands
+  indentation beyond the marker and decides what can interrupt a paragraph.
 * For each scanner pass the host classifies only the unsealed suffix in
   a fresh Uint8Array, one byte per token. It remembers the preceding
   nonblank kind even when open code precedes a blank (CommonMark 85).
@@ -152,6 +157,7 @@ These are executable checks. This integration has no end-to-end Lean proof.
 - [x] Count indentation and strip four columns for code, footnotes, quotes and lists.
 - [x] Match closed and pending inline code delimiters in Rust.
 - [x] Classify thematic breaks without changing setext or list precedence.
+- [x] Classify ordered and bullet list markers, including streaming prefixes.
 - [ ] Move remaining block and inline tokenization and token classification into Rust.
 - [x] Check provisional labels against the sealed indexes in Rust without mutation.
 - [ ] Move definition parsing, normalization, within-suffix deduplication and payload storage.

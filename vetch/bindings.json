@@ -6,6 +6,7 @@
     "advance": "advance",
     "code_span": "codeSpan",
     "indent": "indent",
+    "list_marker": "listMarker",
     "definitions": "definitions",
     "definition_slot": "definitionSlot",
     "safe_prefix": "safePrefix",
