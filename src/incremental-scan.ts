@@ -104,24 +104,24 @@ export interface ScanAdvance {
  * are detected and reset the cache.
  */
 export class IncrementalSourceScanner {
-  private tokens: BlockToken[] = []
+  #tokens: BlockToken[] = []
   /** Cached tokens `[0, safeTokenCount)` are final for any future suffix. */
-  private safeTokenCount = 0
+  #safeTokenCount = 0
   /** Source offset of the safe boundary; scans resume here. */
-  private safeOffset = 0
+  #safeOffset = 0
   /** The exact source bytes of `[0, safeOffset)` — the rewrite guard. */
-  private safePrefix = ''
+  #safePrefix = ''
   /** Nearest non-blank kind before the safe boundary (boundary-rule input). */
-  private lastNonBlankKind: BlockToken['kind'] | null = null
+  #lastNonBlankKind: BlockToken['kind'] | null = null
   /** First-wins definitions found in the sealed prefix [0, safeOffset). */
-  private definitions = createDefinitions()
+  #definitions = createDefinitions()
   /**
    * The exact source of the latest {@link advance} — lets the definition views
    * ({@link linkRefs} / {@link footnoteDefs}) reuse `tokens` for their suffix
    * scans instead of re-tokenizing the tail a second (and third) time per
    * commit, which showed up in the #154 code-block scaling guard.
    */
-  private lastSource = ''
+  #lastSource = ''
   /**
    * Diagnostic: total characters actually re-tokenized across all calls. The
    * #30 invariant is that this stays O(n) over a whole append-only stream —
@@ -146,14 +146,14 @@ export class IncrementalSourceScanner {
    */
   suffixTokensScanned = 0
 
-  private resetCache(): void {
-    this.tokens = []
-    this.safeTokenCount = 0
-    this.safeOffset = 0
-    this.safePrefix = ''
-    this.lastNonBlankKind = null
-    this.definitions = createDefinitions()
-    this.lastSource = ''
+  #resetCache(): void {
+    this.#tokens = []
+    this.#safeTokenCount = 0
+    this.#safeOffset = 0
+    this.#safePrefix = ''
+    this.#lastNonBlankKind = null
+    this.#definitions = createDefinitions()
+    this.#lastSource = ''
   }
 
   /**
@@ -177,13 +177,13 @@ export class IncrementalSourceScanner {
     // `safeOffset` === `safePrefix.length` by invariant — counting via the int
     // field, because reading `.length` off the sliced string here measured a
     // 55% Chromium slowdown (it knocks `startsWith` off its fast path).
-    this.prefixBytesCompared += this.safeOffset
-    if (!source.startsWith(this.safePrefix)) {
-      this.resetCache()
+    this.prefixBytesCompared += this.#safeOffset
+    if (!source.startsWith(this.#safePrefix)) {
+      this.#resetCache()
       reset = true
     }
 
-    const suffix = source.slice(this.safeOffset)
+    const suffix = source.slice(this.#safeOffset)
     this.scannedChars += suffix.length
     const suffixTokens = tokenizeBlocks(suffix)
     this.suffixTokensScanned += suffixTokens.length
@@ -193,17 +193,17 @@ export class IncrementalSourceScanner {
     // one of the measured super-linear long-document terms (ADR 0004 Phase 3).
     // The returned array is therefore only valid until the next
     // `advance`/`tokenize` call (see {@link ScanAdvance.tokens}).
-    const tokens = this.tokens
-    tokens.length = this.safeTokenCount
-    if (this.safeOffset === 0) {
+    const tokens = this.#tokens
+    tokens.length = this.#safeTokenCount
+    if (this.#safeOffset === 0) {
       for (const t of suffixTokens) tokens.push(t)
     } else {
       for (const t of suffixTokens) {
         tokens.push({
           kind: t.kind,
           status: t.status,
-          start: t.start + this.safeOffset,
-          end: t.end + this.safeOffset,
+          start: t.start + this.#safeOffset,
+          end: t.end + this.#safeOffset,
         })
       }
     }
@@ -216,69 +216,69 @@ export class IncrementalSourceScanner {
     const advanced = advanceSafeBoundary(
       source,
       tokens,
-      this.safeTokenCount,
-      this.safeOffset,
-      this.lastNonBlankKind,
+      this.#safeTokenCount,
+      this.#safeOffset,
+      this.#lastNonBlankKind,
     )
     // These tokens have absolute offsets. Reuse the same slice for the
     // event and both collectors, including the empty-delta fast path.
-    const sealed = tokens.slice(this.safeTokenCount, advanced.tokenCount)
+    const sealed = tokens.slice(this.#safeTokenCount, advanced.tokenCount)
     const sealedLinkRefs = sealDefinitions(
-      this.definitions.links,
+      this.#definitions.links,
       source,
       sealed,
       collectLinkReferenceDefinitions,
     )
     const sealedFootnoteDefs = sealDefinitions(
-      this.definitions.notes,
+      this.#definitions.notes,
       source,
       sealed,
       collectFootnoteDefinitions,
     )
-    this.safeTokenCount = advanced.tokenCount
-    this.safeOffset = advanced.offset
-    this.lastNonBlankKind = advanced.lastNonBlankKind
+    this.#safeTokenCount = advanced.tokenCount
+    this.#safeOffset = advanced.offset
+    this.#lastNonBlankKind = advanced.lastNonBlankKind
     // NOTE: a `safePrefix += delta` rope here measured ~2× WORSE at 400 kB —
     // `startsWith` flattens the rope (an O(prefix) copy + allocation per
     // update), while V8's `slice` is an O(1) SlicedString view. Keep the slice.
-    this.safePrefix = source.slice(0, this.safeOffset)
-    this.tokens = tokens
-    this.lastSource = source
+    this.#safePrefix = source.slice(0, this.#safeOffset)
+    this.#tokens = tokens
+    this.#lastSource = source
     return {
       tokens,
       sealed,
-      formingFrom: this.safeTokenCount,
+      formingFrom: this.#safeTokenCount,
       sealedLinkRefs,
       sealedFootnoteDefs,
       reset,
-      verifiedUpTo: this.safeOffset,
+      verifiedUpTo: this.#safeOffset,
     }
   }
 
   // Reuse the latest tokenization. For alternate snapshots verify the
   // sealed prefix once, then scan only the suffix or fall back to a full
   // scan on mismatch. Neither path mutates the incremental scanner.
-  private definitionView<T>(
+  #definitionView<T>(
     source: string,
     index: DefinitionIndex<T>,
     collect: Collector<T>,
   ): ReadonlyMap<string, T> {
-    if (source === this.lastSource) {
-      return index.view(collect(source, this.tokens.slice(this.safeTokenCount)))
+    if (source === this.#lastSource) {
+      return index.view(collect(source, this.#tokens.slice(this.#safeTokenCount)))
     }
     this.prefixChecks++
-    this.prefixBytesCompared += this.safeOffset
-    if (!source.startsWith(this.safePrefix)) return collect(source)
-    return index.view(collect(source.slice(this.safeOffset)))
+    this.prefixBytesCompared += this.#safeOffset
+    if (!source.startsWith(this.#safePrefix)) return collect(source)
+    return index.view(collect(source.slice(this.#safeOffset)))
   }
 
   /** First-wins link references in source order, including the forming suffix. */
   linkRefs(source: string): LinkReferenceMap {
-    return this.definitionView(source, this.definitions.links, collectLinkReferenceDefinitions)
+    return this.#definitionView(source, this.#definitions.links, collectLinkReferenceDefinitions)
   }
 
   /** First-wins footnotes in source order, including the forming suffix. */
   footnoteDefs(source: string): FootnoteDefinitionMap {
-    return this.definitionView(source, this.definitions.notes, collectFootnoteDefinitions)
+    return this.#definitionView(source, this.#definitions.notes, collectFootnoteDefinitions)
   }
 }

@@ -490,24 +490,24 @@ interface TailCommitInfo {
  */
 export class FrozenTailRenderer {
   /** Source offset; DOM for `[0, frozenEnd)` is final and never re-rendered. */
-  private frozenEnd = 0
+  #frozenEnd = 0
   /** Exact source text of `[0, frozenEnd)` — guards non-append-only updates. */
-  private frozenSource = ''
+  #frozenSource = ''
   /** Whether any frozen block rendered non-empty HTML (drives the `'\n'` seam). */
-  private frozenHasHtml = false
+  #frozenHasHtml = false
   /** Counted number of `completedEl` children that are frozen. */
-  private frozenNodeCount = 0
+  #frozenNodeCount = 0
   /** Serialized committed link-ref map at the last commit (invalidation guard). */
-  private lastLinkRefKey = ''
+  #lastLinkRefKey = ''
   /** The committed link-ref map behind {@link lastLinkRefKey} (delta diffing). */
-  private lastLinkRefs: LinkReferenceMap = new Map()
+  #lastLinkRefs: LinkReferenceMap = new Map()
   /**
    * Normalized bracketed spans seen in FROZEN source (accumulated per delta,
    * O(delta) each commit). Over-approximates the reference labels the frozen
    * region could contain; a new definition whose label is not in here cannot
    * change frozen output, so its arrival skips the limitation-J full morph.
    */
-  private frozenLabelCandidates = new Set<string>()
+  #frozenLabelCandidates = new Set<string>()
   /**
    * Whether the committed render leaves a `<details>` open (#600). Read by the
    * streaming renderer to hold the pending tail so a collapsed body is not
@@ -597,9 +597,9 @@ export class FrozenTailRenderer {
    * parts were unavailable) sets {@link frozenPartsReliable} false, and the
    * patch falls back to today's full morph.
    */
-  private frozenParts: { start: number; end: number; rawHtml: string | null }[] = []
+  #frozenParts: { start: number; end: number; rawHtml: string | null }[] = []
   /** False when the frozen region's node layout can't be trusted for patching. */
-  private frozenPartsReliable = true
+  #frozenPartsReliable = true
 
   /**
    * Memo of the last generic-path tail commit (ADR 0004 Phase 2). Records the
@@ -628,7 +628,7 @@ export class FrozenTailRenderer {
    * frozen config yields identical bytes); a backend that mutated its output
    * mid-stream would already diverge the never-re-rendered frozen region.
    */
-  private tailMemo: {
+  #tailMemo: {
     root: HTMLElement
     atNodeCount: number
     lead: '' | '\n'
@@ -654,11 +654,11 @@ export class FrozenTailRenderer {
    * and is skipped ({@link prefixChecksSkipped}); any commit not driven by an
    * advance zeroes it, so direct callers keep today's full check.
    */
-  private prefixVerifiedUpTo = 0
+  #prefixVerifiedUpTo = 0
   /** This commit's `formingTail` (see {@link update}); every render here uses it. */
-  private formingTail = false
+  #formingTail = false
   /** Whether {@link formingTail} differs from the previous commit's. */
-  private formingTailChanged = false
+  #formingTailChanged = false
 
   /**
    * Drop the DOM-trust memo after out-of-band mutation of committed nodes —
@@ -667,7 +667,7 @@ export class FrozenTailRenderer {
    * unsure whether committed DOM was touched, call it.
    */
   invalidateDomMemo(): void {
-    this.tailMemo = null
+    this.#tailMemo = null
   }
 
   // ---- Re-rooted append frames (ADR 0004 Phase 2) ------------------------
@@ -683,26 +683,26 @@ export class FrozenTailRenderer {
   // falls back to one full morph; the then-balanced region freezes wholesale
   // through the ordinary path afterwards.
   /** Innermost-last stack of live open container elements being appended into. */
-  private openFrames: { el: HTMLElement; tag: string; outerFrozenNodeCount: number; outerFrozenHasHtml: boolean }[] = []
+  #openFrames: { el: HTMLElement; tag: string; outerFrozenNodeCount: number; outerFrozenHasHtml: boolean }[] = []
   /** Top-level child of `completedEl` containing every open frame (stale-trim anchor). */
-  private frameAnchor: ChildNode | null = null
+  #frameAnchor: ChildNode | null = null
   /**
    * Net `<details>` opens minus closes across the frozen RAW render. The #138
    * pending-tail hold must track the *unsanitized* whole render (the string
    * emitter re-checks it every frame; the sink may unwrap the element), and
    * with frozen deltas never re-rendered this running balance is that check.
    */
-  private frozenDetailsBalance = 0
+  #frozenDetailsBalance = 0
 
-  private resetFrames(): void {
-    this.openFrames = []
-    this.frameAnchor = null
-    this.frozenDetailsBalance = 0
+  #resetFrames(): void {
+    this.#openFrames = []
+    this.#frameAnchor = null
+    this.#frozenDetailsBalance = 0
   }
 
   /** The element commits currently append into: the innermost open frame, else `completedEl`. */
-  private commitRoot(completedEl: HTMLElement): HTMLElement {
-    return this.openFrames[this.openFrames.length - 1]?.el ?? completedEl
+  #commitRoot(completedEl: HTMLElement): HTMLElement {
+    return this.#openFrames[this.#openFrames.length - 1]?.el ?? completedEl
   }
 
   /**
@@ -712,8 +712,8 @@ export class FrozenTailRenderer {
    * means later content pops OUT of the frame — per-fragment parsing drops the
    * stray close instead, so the framed fast path must not run.
    */
-  private frameCloseAppeared(deltaHtml: string, tailHtml: string): boolean {
-    for (const frame of this.openFrames) {
+  #frameCloseAppeared(deltaHtml: string, tailHtml: string): boolean {
+    for (const frame of this.#openFrames) {
       const close = `</${frame.tag.toLowerCase()}`
       if (deltaHtml.toLowerCase().includes(close) || tailHtml.toLowerCase().includes(close)) return true
     }
@@ -727,15 +727,15 @@ export class FrozenTailRenderer {
    * unnecessary full morph, never wrong output). O(newly frozen bytes), so it
    * totals O(n) over a stream.
    */
-  private accumulateLabelCandidates(source: string): void {
+  #accumulateLabelCandidates(source: string): void {
     if (!source.includes('[')) return
     const spanRe = /\[((?:\\[\s\S]|[^\[\]\\])*)\]/g
     for (let m = spanRe.exec(source); m; m = spanRe.exec(source)) {
       const span = m[1] ?? ''
       if (span.trim() === '') continue
-      this.frozenLabelCandidates.add(normalizeReferenceLabel(span))
+      this.#frozenLabelCandidates.add(normalizeReferenceLabel(span))
       if (span.includes('\\')) {
-        this.frozenLabelCandidates.add(normalizeReferenceLabel(span.replace(/\\([\s\S])/g, '$1')))
+        this.#frozenLabelCandidates.add(normalizeReferenceLabel(span.replace(/\\([\s\S])/g, '$1')))
       }
     }
   }
@@ -746,14 +746,14 @@ export class FrozenTailRenderer {
    * provably cannot change and the limitation-J full morph is unnecessary.
    * Removals and value changes are never inert.
    */
-  private linkRefDeltaIsInert(linkRefs: LinkReferenceMap): boolean {
-    if (linkRefs.size < this.lastLinkRefs.size) return false
-    for (const [label, ref] of this.lastLinkRefs) {
+  #linkRefDeltaIsInert(linkRefs: LinkReferenceMap): boolean {
+    if (linkRefs.size < this.#lastLinkRefs.size) return false
+    for (const [label, ref] of this.#lastLinkRefs) {
       const next = linkRefs.get(label)
       if (!next || next.href !== ref.href || (next.title ?? '') !== (ref.title ?? '')) return false
     }
     for (const label of linkRefs.keys()) {
-      if (!this.lastLinkRefs.has(label) && this.frozenLabelCandidates.has(label)) return false
+      if (!this.#lastLinkRefs.has(label) && this.#frozenLabelCandidates.has(label)) return false
     }
     return true
   }
@@ -779,7 +779,7 @@ export class FrozenTailRenderer {
    * the ordinary commit under the new map (the delta and tail render with it
    * anyway).
    */
-  private patchFrozenLinkRefs(
+  #patchFrozenLinkRefs(
     completedEl: HTMLElement,
     complete: string,
     tokens: BlockToken[],
@@ -788,32 +788,32 @@ export class FrozenTailRenderer {
     // States whose frozen DOM is not described by `frozenParts`: items frozen
     // inside a shared list, content committed inside re-root frames, or parts
     // recorded without a per-part split.
-    if (!this.frozenPartsReliable || this.listSig !== null || this.openFrames.length > 0) {
+    if (!this.#frozenPartsReliable || this.#listSig !== null || this.#openFrames.length > 0) {
       return false
     }
     // Labels whose entry differs between the committed maps, in either
     // direction (added, removed, or value changed).
     const changedLabels = new Set<string>()
     for (const [label, ref] of linkRefs) {
-      const prev = this.lastLinkRefs.get(label)
+      const prev = this.#lastLinkRefs.get(label)
       if (!prev || prev.href !== ref.href || (prev.title ?? '') !== (ref.title ?? '')) {
         changedLabels.add(label)
       }
     }
-    for (const label of this.lastLinkRefs.keys()) {
+    for (const label of this.#lastLinkRefs.keys()) {
       if (!linkRefs.has(label)) changedLabels.add(label)
     }
 
-    const parts = this.frozenParts
-    if (parts.length === 0) return this.frozenNodeCount === 0
+    const parts = this.#frozenParts
+    if (parts.length === 0) return this.#frozenNodeCount === 0
     // Verify the live frozen layout is exactly the alternating shape the part
     // records assume: [optional lead '\n'] el ('\n' el)*. Any other shape
     // (multi-node raw part, sanitizer-dropped part) makes the part→node
     // mapping ambiguous — fall back.
-    const leadOffset = this.frozenNodeCount - (2 * parts.length - 1)
+    const leadOffset = this.#frozenNodeCount - (2 * parts.length - 1)
     if (leadOffset !== 0 && leadOffset !== 1) return false
     const children = completedEl.childNodes
-    for (let i = 0; i < this.frozenNodeCount; i++) {
+    for (let i = 0; i < this.#frozenNodeCount; i++) {
       const node = children[i]
       if (!node) return false
       const isSeamSlot = (i - leadOffset) % 2 !== 0 || (leadOffset === 1 && i === 0)
@@ -848,7 +848,7 @@ export class FrozenTailRenderer {
       const to = lowerBound(tokens, part.end)
       const rendered = renderBlocksToParts(complete, tokens.slice(from, to), {
         linkRefs,
-        ...committedRenderOpts(this.formingTail),
+        ...committedRenderOpts(this.#formingTail),
       })
       // The span covers exactly one top-level group by construction; anything
       // else means the record is stale — fall back.
@@ -892,25 +892,25 @@ export class FrozenTailRenderer {
   // the group, the list element itself stays live (its attributes may still
   // change), and per-commit work is the unfrozen item slice only.
   /** Signature of the active shared trailing list; null = intra-list inactive. */
-  private listSig: ListGroupSignature | null = null
+  #listSig: ListGroupSignature | null = null
   /** Number of leading `<li>` children of the shared list that are frozen. */
-  private listFrozenLis = 0
+  #listFrozenLis = 0
   /** Child index of the shared list element within `completedEl`. */
-  private listElIndex = 0
+  #listElIndex = 0
   /** Source offset where the shared trailing list group begins (its part record on seal). */
-  private listStart = 0
+  #listStart = 0
   /** Looseness baked into the frozen items (a flip forces a full morph). */
-  private listLoose = false
+  #listLoose = false
   /** Task-list evidence seen so far (drives the `<ul>` class; monotonic). */
-  private listHasTask = false
+  #listHasTask = false
 
-  private resetListState(): void {
-    this.listSig = null
-    this.listFrozenLis = 0
-    this.listElIndex = 0
-    this.listStart = 0
-    this.listLoose = false
-    this.listHasTask = false
+  #resetListState(): void {
+    this.#listSig = null
+    this.#listFrozenLis = 0
+    this.#listElIndex = 0
+    this.#listStart = 0
+    this.#listLoose = false
+    this.#listHasTask = false
   }
 
   // ---- Footnote incremental rendering (#110) ----------------------------
@@ -930,65 +930,65 @@ export class FrozenTailRenderer {
   // and a rebuild that can't re-capture the node mapping gives up to the plain
   // full-morph path — so output is always correct, only sometimes slower.
   /** Whether footnote-incremental bookkeeping currently mirrors `completedEl`. */
-  private fnActive = false
+  #fnActive = false
   /** A mapping guard failed irrecoverably; always full-morph until `reset`. */
-  private fnGaveUp = false
+  #fnGaveUp = false
   /** Committed source at the last footnote commit (append-only prefix guard). */
-  private fnSource = ''
+  #fnSource = ''
   /** Serialized link-ref map at the last footnote commit. */
-  private fnLinkRefKey = ''
+  #fnLinkRefKey = ''
   /** Rendered body parts with the live DOM element each occupies. */
-  private fnBodyParts: (RenderedPart & { el: HTMLElement })[] = []
+  #fnBodyParts: (RenderedPart & { el: HTMLElement })[] = []
   /** The live `<ol>` inside the footnotes section (null = no section yet). */
-  private fnSectionOl: HTMLElement | null = null
+  #fnSectionOl: HTMLElement | null = null
   /** Last-rendered footnote section `<li>` HTML strings (change-detection). */
-  private fnSectionItems: string[] = []
+  #fnSectionItems: string[] = []
   // Persisted state for the append-only fast path (#133): when definitions
   // stream in over a fixed body in first-use order, a commit re-renders only the
   // one newly-resolved reference block and appends only the new section item(s),
   // instead of re-rendering the whole document every commit (the O(n²) driver).
   /** The context carried across commits — its numbering/slugs stay authoritative. */
-  private fnCtx: FootnoteContext | null = null
+  #fnCtx: FootnoteContext | null = null
   /** Normalized `[^label]` refs per body part (raw-source scan, over-approximate). */
-  private fnPartLabels: string[][] = []
+  #fnPartLabels: string[][] = []
   /** Distinct body labels in first-use (scan) order. */
-  private fnBodyOrder: string[] = []
+  #fnBodyOrder: string[] = []
   /** How many times each body label is referenced (single-use gates the fast path). */
-  private fnBodyCount = new Map<string, number>()
+  #fnBodyCount = new Map<string, number>()
   /** Source offset where the body ends; new content past it disqualifies the fast path. */
-  private fnBodyEnd = 0
+  #fnBodyEnd = 0
 
-  private resetFootnoteState(): void {
-    this.fnActive = false
-    this.fnGaveUp = false
-    this.fnSource = ''
-    this.fnLinkRefKey = ''
-    this.fnBodyParts = []
-    this.fnSectionOl = null
-    this.fnSectionItems = []
-    this.fnCtx = null
-    this.fnPartLabels = []
-    this.fnBodyOrder = []
-    this.fnBodyCount = new Map()
-    this.fnBodyEnd = 0
+  #resetFootnoteState(): void {
+    this.#fnActive = false
+    this.#fnGaveUp = false
+    this.#fnSource = ''
+    this.#fnLinkRefKey = ''
+    this.#fnBodyParts = []
+    this.#fnSectionOl = null
+    this.#fnSectionItems = []
+    this.#fnCtx = null
+    this.#fnPartLabels = []
+    this.#fnBodyOrder = []
+    this.#fnBodyCount = new Map()
+    this.#fnBodyEnd = 0
   }
 
   reset(): void {
-    this.frozenEnd = 0
-    this.frozenSource = ''
-    this.frozenHasHtml = false
-    this.frozenNodeCount = 0
-    this.lastLinkRefKey = ''
-    this.lastLinkRefs = new Map()
-    this.frozenLabelCandidates.clear()
+    this.#frozenEnd = 0
+    this.#frozenSource = ''
+    this.#frozenHasHtml = false
+    this.#frozenNodeCount = 0
+    this.#lastLinkRefKey = ''
+    this.#lastLinkRefs = new Map()
+    this.#frozenLabelCandidates.clear()
     this.committedHasOpenDetails = false
-    this.tailMemo = null
-    this.prefixVerifiedUpTo = 0
-    this.frozenParts = []
-    this.frozenPartsReliable = true
-    this.resetListState()
-    this.resetFootnoteState()
-    this.resetFrames()
+    this.#tailMemo = null
+    this.#prefixVerifiedUpTo = 0
+    this.#frozenParts = []
+    this.#frozenPartsReliable = true
+    this.#resetListState()
+    this.#resetFootnoteState()
+    this.#resetFrames()
   }
 
   /**
@@ -1023,8 +1023,8 @@ export class FrozenTailRenderer {
     advance?: ScanAdvance,
     formingTail = false,
   ): void {
-    this.formingTailChanged = formingTail !== this.formingTail
-    this.formingTail = formingTail
+    this.#formingTailChanged = formingTail !== this.#formingTail
+    this.#formingTail = formingTail
     if (complete === '') {
       if (completedEl.childNodes.length > 0) completedEl.replaceChildren()
       this.reset()
@@ -1035,7 +1035,7 @@ export class FrozenTailRenderer {
     // already-frozen delta (ADR 0004 Phase 2) stays held even on commit paths
     // that return early (e.g. the shared-list fast path); a commit that
     // resolved the tail's imbalance never persists stale.
-    this.committedHasOpenDetails = this.frozenDetailsBalance > 0
+    this.committedHasOpenDetails = this.#frozenDetailsBalance > 0
 
     const linkRefs = providedLinkRefs ?? collectLinkReferenceDefinitions(complete, tokens)
     const linkRefKey = serializeLinkRefs(linkRefs)
@@ -1068,10 +1068,10 @@ export class FrozenTailRenderer {
     // byte-identical to a footnote-free one, so the ordinary fast path is valid.
     const footnoteDefs = providedFootnoteDefs ?? collectFootnoteDefinitions(complete, tokens)
     if (footnoteDefs.size > 0) {
-      this.commitWithFootnotes(completedEl, complete, tokens, linkRefs, linkRefKey, footnoteDefs)
+      this.#commitWithFootnotes(completedEl, complete, tokens, linkRefs, linkRefKey, footnoteDefs)
       return
     }
-    if (this.fnActive || this.fnGaveUp) this.resetFootnoteState()
+    if (this.#fnActive || this.#fnGaveUp) this.#resetFootnoteState()
 
     // Prefix integrity. When this commit is driven by a ScanAdvance whose
     // scanner already byte-verified at least the frozen prefix against the
@@ -1084,14 +1084,14 @@ export class FrozenTailRenderer {
     // scanner's safe boundary (`frozenEnd > verifiedUpTo`); those keep the
     // full check.
     const prefixVerified =
-      advance !== undefined && !advance.reset && this.frozenEnd <= this.prefixVerifiedUpTo
-    this.prefixVerifiedUpTo = advance !== undefined && !advance.reset ? advance.verifiedUpTo : 0
+      advance !== undefined && !advance.reset && this.#frozenEnd <= this.#prefixVerifiedUpTo
+    this.#prefixVerifiedUpTo = advance !== undefined && !advance.reset ? advance.verifiedUpTo : 0
     if (prefixVerified) this.prefixChecksSkipped++
     if (
-      (!prefixVerified && !complete.startsWith(this.frozenSource)) ||
-      tokenStraddles(tokens, this.frozenEnd)
+      (!prefixVerified && !complete.startsWith(this.#frozenSource)) ||
+      tokenStraddles(tokens, this.#frozenEnd)
     ) {
-      this.fullMorph(completedEl, complete, tokens, linkRefKey, linkRefs)
+      this.#fullMorph(completedEl, complete, tokens, linkRefKey, linkRefs)
       return
     }
     // A committed link-ref map change can rewrite earlier blocks (limitation
@@ -1107,9 +1107,9 @@ export class FrozenTailRenderer {
     // label (the targeted patch of ADR 0004 Phase 2), then continues the
     // ordinary commit under the new map. Any patch guard tripping keeps
     // today's full-morph fallback.
-    if (linkRefKey !== this.lastLinkRefKey && !this.linkRefDeltaIsInert(linkRefs)) {
-      if (!this.patchFrozenLinkRefs(completedEl, complete, tokens, linkRefs)) {
-        this.fullMorph(completedEl, complete, tokens, linkRefKey, linkRefs)
+    if (linkRefKey !== this.#lastLinkRefKey && !this.#linkRefDeltaIsInert(linkRefs)) {
+      if (!this.#patchFrozenLinkRefs(completedEl, complete, tokens, linkRefs)) {
+        this.#fullMorph(completedEl, complete, tokens, linkRefKey, linkRefs)
         return
       }
     }
@@ -1120,10 +1120,10 @@ export class FrozenTailRenderer {
     // ended and was promoted to a frozen top-level node — fall through so the
     // generic path processes the content after it; 'fallback' means an
     // intra-list guard tripped (loose flip, signature break, DOM mismatch).
-    if (this.listSig) {
-      const outcome = this.commitSharedList(completedEl, complete, tokens, linkRefs, linkRefKey)
+    if (this.#listSig) {
+      const outcome = this.#commitSharedList(completedEl, complete, tokens, linkRefs, linkRefKey)
       if (outcome === 'fallback') {
-        this.fullMorph(completedEl, complete, tokens, linkRefKey, linkRefs)
+        this.#fullMorph(completedEl, complete, tokens, linkRefKey, linkRefs)
         return
       }
       if (outcome === 'handled') return
@@ -1141,7 +1141,7 @@ export class FrozenTailRenderer {
     // targeted-patch path above.
     // Never move the frozen boundary backward either (see above).
     let renderEnd = 0
-    for (let i = lowerBound(tokens, Math.max(settledOffset, this.frozenEnd)) - 1; i >= 0; i--) {
+    for (let i = lowerBound(tokens, Math.max(settledOffset, this.#frozenEnd)) - 1; i >= 0; i--) {
       const token = tokens[i]
       if (!token) break
       if (settleClassOf(token.kind) !== 'separator') {
@@ -1149,12 +1149,12 @@ export class FrozenTailRenderer {
         break
       }
     }
-    const advanceTo = Math.max(Math.min(settledOffset, renderEnd), this.frozenEnd)
+    const advanceTo = Math.max(Math.min(settledOffset, renderEnd), this.#frozenEnd)
 
     // Newly-settled delta `[frozenEnd, advanceTo)` and tail `[advanceTo, end)`.
     // Tokens are sorted, so both are contiguous slices around two binary-searched
     // boundaries — never a full-array scan (the commit path must stay O(tail)).
-    const deltaFrom = lowerBound(tokens, this.frozenEnd)
+    const deltaFrom = lowerBound(tokens, this.#frozenEnd)
     const deltaTo = lowerBound(tokens, advanceTo)
     const deltaTokens = tokens.slice(deltaFrom, deltaTo)
     const tailTokens = tokens.slice(deltaTo)
@@ -1189,15 +1189,15 @@ export class FrozenTailRenderer {
     // the delta string), or when the memoized render's raw tags are not
     // freezable as a fragment (the same guard a fresh delta must pass —
     // declining routes it through the probe/re-root machinery below).
-    const memo = this.tailMemo
+    const memo = this.#tailMemo
     const deltaRenderTokens = filterRenderTokens(deltaTokens)
     if (
       memo !== null &&
-      this.openFrames.length === 0 &&
+      this.#openFrames.length === 0 &&
       deltaRenderTokens.length > 0 &&
       memo.root === completedEl &&
-      memo.atNodeCount === this.frozenNodeCount &&
-      memo.lead === (this.frozenHasHtml ? '\n' : '') &&
+      memo.atNodeCount === this.#frozenNodeCount &&
+      memo.lead === (this.#frozenHasHtml ? '\n' : '') &&
       memo.linkRefKey === linkRefKey &&
       sameRenderTokens(memo.renderTokens, deltaRenderTokens) &&
       complete.startsWith(memo.srcText, memo.srcStart) &&
@@ -1215,27 +1215,27 @@ export class FrozenTailRenderer {
       // separators is a cheap no-op returning [].)
       const tailParts = renderBlocksToParts(complete, tailTokens, {
         linkRefs,
-        ...committedRenderOpts(this.formingTail),
+        ...committedRenderOpts(this.#formingTail),
       })
       const tailHtml = tailParts.map((p) => p.html).join('\n')
       this.renderedChars += tailHtml.length
       // Advance the frozen boundary over the memoized nodes; the memoized
       // parts become the frozen part records (what the byte-compare adoption
       // would have pushed from an identical fresh render).
-      this.frozenNodeCount += memo.nodeCount
-      this.frozenHasHtml = true
+      this.#frozenNodeCount += memo.nodeCount
+      this.#frozenHasHtml = true
       for (const part of memo.parts) {
-        this.frozenParts.push({ start: part.start, end: part.end, rawHtml: part.html })
+        this.#frozenParts.push({ start: part.start, end: part.end, rawHtml: part.html })
       }
       this.deltaCommitsSkipped++
       this.deltaRendersSkipped++
-      this.tailMemo = null
-      this.commitRanges(completedEl, '', tailHtml, [], tailInfoOf(tailParts))
+      this.#tailMemo = null
+      this.#commitRanges(completedEl, '', tailHtml, [], tailInfoOf(tailParts))
       // #138 (see below): the adopted delta's raw render carries the frozen
       // `<details>` balance exactly as a fresh render would.
-      this.frozenDetailsBalance += detailsBalance(memo.rawHtml)
+      this.#frozenDetailsBalance += detailsBalance(memo.rawHtml)
       this.committedHasOpenDetails =
-        this.frozenDetailsBalance > 0 || hasOpenDetailsElement(tailHtml)
+        this.#frozenDetailsBalance > 0 || hasOpenDetailsElement(tailHtml)
     } else {
       // Rendered as per-part units purely for the memo comparisons; the joined
       // strings are byte-identical to `renderBlocks` over the same tokens (the
@@ -1244,13 +1244,13 @@ export class FrozenTailRenderer {
       const deltaParts = deltaTokens.length
         ? renderBlocksToParts(complete, deltaTokens, {
             linkRefs,
-            ...committedRenderOpts(this.formingTail),
+            ...committedRenderOpts(this.#formingTail),
           })
         : []
       const tailParts = tailTokens.length
         ? renderBlocksToParts(complete, tailTokens, {
             linkRefs,
-            ...committedRenderOpts(this.formingTail),
+            ...committedRenderOpts(this.#formingTail),
           })
         : []
       const deltaHtml = deltaParts.map((p) => p.html).join('\n')
@@ -1260,8 +1260,8 @@ export class FrozenTailRenderer {
       // in the whole-string parse; per-fragment parsing drops the stray close, so
       // the framed fast path cannot express it. One full morph rebuilds — and the
       // now-balanced region then freezes wholesale through the ordinary path.
-      if (this.openFrames.length > 0 && this.frameCloseAppeared(deltaHtml, tailHtml)) {
-        this.fullMorph(completedEl, complete, tokens, linkRefKey, linkRefs)
+      if (this.#openFrames.length > 0 && this.#frameCloseAppeared(deltaHtml, tailHtml)) {
+        this.#fullMorph(completedEl, complete, tokens, linkRefKey, linkRefs)
         return
       }
 
@@ -1282,21 +1282,21 @@ export class FrozenTailRenderer {
       if (deltaHtml !== '' && hasUnfreezableRawHtml(deltaHtml)) {
         const chain = getHtmlPolicy() === 'passthrough' ? openElementChainAtEof(deltaHtml) : null
         if (chain === null || (chain.length > 0 && !chain.every((tag) => SAFE_REROOT_TAGS.has(tag)))) {
-          this.fullMorph(completedEl, complete, tokens, linkRefKey, linkRefs)
+          this.#fullMorph(completedEl, complete, tokens, linkRefKey, linkRefs)
           return
         }
         if (chain.length > 0) rerootChain = chain
       }
       this.renderedChars += deltaHtml.length + tailHtml.length
 
-      const root = this.commitRoot(completedEl)
+      const root = this.#commitRoot(completedEl)
       // While frames are open the commit morphs inside the innermost frame, so
       // stale top-level leftovers (block-level pending elements appended after
       // the frame's anchor by the previous frame) must be trimmed explicitly —
       // at the top level they sit AFTER the anchor, which is always the last
       // committed top-level node.
-      if (this.frameAnchor) {
-        while (completedEl.lastChild && completedEl.lastChild !== this.frameAnchor) {
+      if (this.#frameAnchor) {
+        while (completedEl.lastChild && completedEl.lastChild !== this.#frameAnchor) {
           completedEl.lastChild.remove()
         }
       }
@@ -1318,14 +1318,14 @@ export class FrozenTailRenderer {
         // survivors the delta freezes through the ordinary path; survivors
         // become frames.
         const survivors =
-          sanitizedDelta !== '' ? this.survivingChain(root, sanitizedDelta, rerootChain) : []
+          sanitizedDelta !== '' ? this.#survivingChain(root, sanitizedDelta, rerootChain) : []
         if (survivors.length > 0) {
           /* c8 ignore start -- defensive backstop: commitWithReroot's live walk
              mirrors the survivingChain probe over the same sanitized fragment, so
              it cannot report a mismatch; kept so a future divergence degrades to
              the correct full morph instead of wrong output. */
-          if (!this.commitWithReroot(completedEl, root, survivors, sanitizedDelta, sanitizedTail, tailHtml !== '')) {
-            this.fullMorph(completedEl, complete, tokens, linkRefKey, linkRefs)
+          if (!this.#commitWithReroot(completedEl, root, survivors, sanitizedDelta, sanitizedTail, tailHtml !== '')) {
+            this.#fullMorph(completedEl, complete, tokens, linkRefKey, linkRefs)
             return
           }
           /* c8 ignore stop */
@@ -1335,32 +1335,32 @@ export class FrozenTailRenderer {
           // the raw-emptiness gating inside commitRanges). The delta carried
           // unbalanced raw tags, so the partial adoption (which splits it) is
           // off — `deltaParts: null`.
-          this.commitRanges(root, deltaHtml, tailHtml, null, tailInfoOf(tailParts), sanitizedDelta, sanitizedTail)
+          this.#commitRanges(root, deltaHtml, tailHtml, null, tailInfoOf(tailParts), sanitizedDelta, sanitizedTail)
         }
       } else {
-        this.commitRanges(root, deltaHtml, tailHtml, deltaParts, tailInfoOf(tailParts))
+        this.#commitRanges(root, deltaHtml, tailHtml, deltaParts, tailInfoOf(tailParts))
       }
       // #138: hold the pending tail in the DOM emitter while a `<details>` is
       // open in the RAW whole render — matching the string emitter, which
       // re-checks its raw render every frame. Frozen deltas are never
       // re-rendered, so the frozen share is a running raw balance.
-      this.frozenDetailsBalance += detailsBalance(deltaHtml)
+      this.#frozenDetailsBalance += detailsBalance(deltaHtml)
       this.committedHasOpenDetails =
-        this.frozenDetailsBalance > 0 || hasOpenDetailsElement(tailHtml)
+        this.#frozenDetailsBalance > 0 || hasOpenDetailsElement(tailHtml)
     }
 
-    if (advanceTo > this.frozenEnd) {
-      this.accumulateLabelCandidates(complete.slice(this.frozenEnd, advanceTo))
+    if (advanceTo > this.#frozenEnd) {
+      this.#accumulateLabelCandidates(complete.slice(this.#frozenEnd, advanceTo))
     }
-    this.frozenEnd = advanceTo
-    this.frozenSource = complete.slice(0, advanceTo)
-    this.lastLinkRefKey = linkRefKey
-    this.lastLinkRefs = linkRefs
+    this.#frozenEnd = advanceTo
+    this.#frozenSource = complete.slice(0, advanceTo)
+    this.#lastLinkRefKey = linkRefKey
+    this.#lastLinkRefs = linkRefs
 
     // Intra-list bookkeeping indexes top-level children of `completedEl`;
     // inside a frame the shared-list optimization simply stays off.
-    if (this.openFrames.length === 0) {
-      this.maybeActivateIntraList(completedEl, complete, tokens, tailStart)
+    if (this.#openFrames.length === 0) {
+      this.#maybeActivateIntraList(completedEl, complete, tokens, tailStart)
     }
   }
 
@@ -1419,7 +1419,7 @@ export class FrozenTailRenderer {
    * the re-root probe already paid for; when null they are computed only on a
    * memo miss.
    */
-  private commitRanges(
+  #commitRanges(
     root: HTMLElement,
     deltaHtml: string,
     tailHtml: string,
@@ -1429,15 +1429,15 @@ export class FrozenTailRenderer {
     presanitizedTail: SanitizedHtml | '' | null = null,
   ): void {
     if (deltaHtml !== '') {
-      const lead: '' | '\n' = this.frozenHasHtml ? '\n' : ''
-      const memo = this.tailMemo
+      const lead: '' | '\n' = this.#frozenHasHtml ? '\n' : ''
+      const memo = this.#tailMemo
       const adoptable =
         memo !== null &&
         memo.root === root &&
-        memo.atNodeCount === this.frozenNodeCount &&
+        memo.atNodeCount === this.#frozenNodeCount &&
         memo.lead === lead
       if (adoptable && memo.rawHtml === deltaHtml) {
-        this.frozenNodeCount += memo.nodeCount
+        this.#frozenNodeCount += memo.nodeCount
         this.deltaCommitsSkipped++
       } else if (
         adoptable &&
@@ -1447,50 +1447,50 @@ export class FrozenTailRenderer {
         deltaParts.length > 1 &&
         deltaParts[0]?.html === memo.rawHtml
       ) {
-        this.frozenNodeCount += memo.nodeCount
+        this.#frozenNodeCount += memo.nodeCount
         const rest = deltaParts
           .slice(1)
           .map((p) => p.html)
           .join('\n')
         const html = asSanitizedHtml('\n' + sanitizeRenderedMarkdown(rest))
         this.parsedChars += html.length
-        this.frozenNodeCount += morphInnerHtmlRangeFrom(root, this.frozenNodeCount, html)
+        this.#frozenNodeCount += morphInnerHtmlRangeFrom(root, this.#frozenNodeCount, html)
         this.deltaPrefixesAdopted++
       } else {
         const sanitized = presanitizedDelta ?? sanitizeRenderedMarkdown(deltaHtml)
         const html = asSanitizedHtml(lead + sanitized)
         this.parsedChars += html.length
-        this.frozenNodeCount += morphInnerHtmlRangeFrom(root, this.frozenNodeCount, html)
+        this.#frozenNodeCount += morphInnerHtmlRangeFrom(root, this.#frozenNodeCount, html)
       }
-      this.frozenHasHtml = true
+      this.#frozenHasHtml = true
       // A non-empty delta either consumed the memoized nodes (adoption) or
       // overwrote the region they described; the memo never survives it.
-      this.tailMemo = null
+      this.#tailMemo = null
       // Track the newly frozen parts for targeted link-ref patches. Without
       // the per-part split (the flattened re-root path) the region's layout
       // is unknowable, so patching is off until the next full morph rebuilds.
       if (deltaParts !== null) {
         for (const part of deltaParts) {
-          this.frozenParts.push({ start: part.start, end: part.end, rawHtml: part.html })
+          this.#frozenParts.push({ start: part.start, end: part.end, rawHtml: part.html })
         }
       } else {
-        this.frozenPartsReliable = false
+        this.#frozenPartsReliable = false
       }
     }
-    const tailLead: '' | '\n' = this.frozenHasHtml && tailHtml !== '' ? '\n' : ''
-    const memo = this.tailMemo
+    const tailLead: '' | '\n' = this.#frozenHasHtml && tailHtml !== '' ? '\n' : ''
+    const memo = this.#tailMemo
     if (
       memo &&
       tailHtml !== '' &&
       memo.root === root &&
-      memo.atNodeCount === this.frozenNodeCount &&
+      memo.atNodeCount === this.#frozenNodeCount &&
       memo.lead === tailLead &&
       memo.rawHtml === tailHtml
     ) {
       // Unchanged tail: keep the live nodes; only sweep stale trailing
       // children (block-level pending elements appended after the tail by the
       // previous frame) — exactly what the tail morph's trim would remove.
-      while (root.childNodes.length > this.frozenNodeCount + memo.nodeCount) {
+      while (root.childNodes.length > this.#frozenNodeCount + memo.nodeCount) {
         root.lastChild?.remove()
       }
       // Same rendered bytes, but the SOURCE under them may have changed (an
@@ -1507,10 +1507,10 @@ export class FrozenTailRenderer {
       const sanitized = presanitizedTail ?? sanitizeRenderedMarkdown(tailHtml)
       const html = asSanitizedHtml(tailLead + sanitized)
       this.parsedChars += html.length
-      const nodeCount = morphInnerHtmlFrom(root, this.frozenNodeCount, html)
-      this.tailMemo = {
+      const nodeCount = morphInnerHtmlFrom(root, this.#frozenNodeCount, html)
+      this.#tailMemo = {
         root,
-        atNodeCount: this.frozenNodeCount,
+        atNodeCount: this.#frozenNodeCount,
         lead: tailLead,
         rawHtml: tailHtml,
         nodeCount,
@@ -1522,8 +1522,8 @@ export class FrozenTailRenderer {
         linkRefKey: tailInfo.linkRefKey,
       }
     } else {
-      morphInnerHtmlFrom(root, this.frozenNodeCount, '')
-      this.tailMemo = null
+      morphInnerHtmlFrom(root, this.#frozenNodeCount, '')
+      this.#tailMemo = null
     }
   }
 
@@ -1534,7 +1534,7 @@ export class FrozenTailRenderer {
    * skipped — their children sit in place at the enclosing level, exactly as
    * the whole-string sanitize leaves them.
    */
-  private survivingChain(root: HTMLElement, sanitizedDelta: SanitizedHtml, chain: string[]): string[] {
+  #survivingChain(root: HTMLElement, sanitizedDelta: SanitizedHtml, chain: string[]): string[] {
     const probe = root.cloneNode(false) as HTMLElement
     setPresanitizedHtml(probe, sanitizedDelta)
     const survivors: string[] = []
@@ -1558,7 +1558,7 @@ export class FrozenTailRenderer {
    * DOM does not match the probed chain (caller full-morphs; correctness over
    * speed).
    */
-  private commitWithReroot(
+  #commitWithReroot(
     completedEl: HTMLElement,
     root: HTMLElement,
     chain: string[],
@@ -1571,11 +1571,11 @@ export class FrozenTailRenderer {
     // The tail commits inside a freshly-pushed frame the memo does not model;
     // subsequent framed commits rebuild it against the frame's root. Framed
     // content also breaks the flat part↔node layout the link-ref patch needs.
-    this.tailMemo = null
-    this.frozenPartsReliable = false
-    const lead = this.frozenHasHtml ? '\n' : ''
+    this.#tailMemo = null
+    this.#frozenPartsReliable = false
+    const lead = this.#frozenHasHtml ? '\n' : ''
     this.parsedChars += lead.length + sanitizedDelta.length
-    morphInnerHtmlFrom(root, this.frozenNodeCount, asSanitizedHtml(lead + sanitizedDelta))
+    morphInnerHtmlFrom(root, this.#frozenNodeCount, asSanitizedHtml(lead + sanitizedDelta))
 
     // The open elements sit on the rightmost path of the delta's DOM (they
     // contain the delta's EOF), so walk lastElementChild with tag assertions.
@@ -1585,27 +1585,27 @@ export class FrozenTailRenderer {
       /* c8 ignore next -- defensive: the live morph mirrors the survivingChain
          probe, so the walk cannot diverge; kept as a correctness backstop. */
       if (!(nextEl instanceof HTMLElement) || nextEl.tagName !== tag) return false
-      this.openFrames.push({
+      this.#openFrames.push({
         el: nextEl,
         tag,
-        outerFrozenNodeCount: this.frozenNodeCount,
-        outerFrozenHasHtml: this.frozenHasHtml,
+        outerFrozenNodeCount: this.#frozenNodeCount,
+        outerFrozenHasHtml: this.#frozenHasHtml,
       })
       container = nextEl
     }
     // First (outermost) activation: the anchor is the last top-level child of
     // `completedEl`, which contains the whole chain.
-    this.frameAnchor ??= completedEl.lastChild
+    this.#frameAnchor ??= completedEl.lastChild
     // The frame interior committed by the delta is frozen; the '\n' seam
     // between the delta's last (raw non-empty) block and any later block lands
     // INSIDE the open element in the whole-string parse, so the frame always
     // leads with one.
-    this.frozenNodeCount = container.childNodes.length
-    this.frozenHasHtml = true
+    this.#frozenNodeCount = container.childNodes.length
+    this.#frozenHasHtml = true
     if (rawTailNonEmpty) this.parsedChars += 1 + sanitizedTail.length
     morphInnerHtmlFrom(
       container,
-      this.frozenNodeCount,
+      this.#frozenNodeCount,
       rawTailNonEmpty ? asSanitizedHtml('\n' + sanitizedTail) : '',
     )
     return true
@@ -1619,14 +1619,14 @@ export class FrozenTailRenderer {
    * items are frozen yet: the next commit's shared-list pass freezes them
    * through the normal path (including the raw-inline balance check).
    */
-  private maybeActivateIntraList(
+  #maybeActivateIntraList(
     completedEl: HTMLElement,
     complete: string,
     tokens: BlockToken[],
     tailStart: number,
   ): void {
     const first = tokens[tailStart]
-    if (!first || first.kind !== 'list_item' || first.start < this.frozenEnd) return
+    if (!first || first.kind !== 'list_item' || first.start < this.#frozenEnd) return
     const scan = scanListGroup(complete, tokens, tailStart)
     if (scan.itemTokens.length < INTRA_LIST_MIN_ITEMS) return
     // The group must run to the end of the committed content (trailing blanks
@@ -1640,16 +1640,16 @@ export class FrozenTailRenderer {
     const lastIdx = completedEl.childNodes.length - 1
     const el = completedEl.childNodes[lastIdx]
     if (!(el instanceof HTMLElement) || el.tagName !== (scan.sig.ordered ? 'OL' : 'UL')) return
-    this.listSig = scan.sig
-    this.listFrozenLis = 0
-    this.listElIndex = lastIdx
-    this.listStart = first.start
-    this.listLoose = scan.loose
-    this.listHasTask = false
+    this.#listSig = scan.sig
+    this.#listFrozenLis = 0
+    this.#listElIndex = lastIdx
+    this.#listStart = first.start
+    this.#listLoose = scan.loose
+    this.#listHasTask = false
     // Shared-list commits mutate the list element's interior outside the
     // generic path's bookkeeping; the memo must not survive into (or past)
     // intra-list mode.
-    this.tailMemo = null
+    this.#tailMemo = null
   }
 
   /**
@@ -1664,17 +1664,17 @@ export class FrozenTailRenderer {
    *    signature break the caller can't see, or a DOM shape mismatch); the
    *    caller full-morphs, which also resets all intra-list state.
    */
-  private commitSharedList(
+  #commitSharedList(
     completedEl: HTMLElement,
     complete: string,
     tokens: BlockToken[],
     linkRefs: LinkReferenceMap,
     linkRefKey: string,
   ): 'handled' | 'sealed' | 'fallback' {
-    const sig = this.listSig
+    const sig = this.#listSig
     if (!sig) return 'fallback'
     const wantTag = sig.ordered ? 'OL' : 'UL'
-    const listEl = completedEl.childNodes[this.listElIndex]
+    const listEl = completedEl.childNodes[this.#listElIndex]
     if (!(listEl instanceof HTMLElement) || listEl.tagName !== wantTag) return 'fallback'
 
     // Walk the unfrozen region: interleaved blanks plus items that continue the
@@ -1687,9 +1687,9 @@ export class FrozenTailRenderer {
     const unfrozenItems: BlockToken[] = []
     let looseEvidence = false
     let blankPending = false
-    let seenItem = this.listFrozenLis > 0
+    let seenItem = this.#listFrozenLis > 0
     let ended = false
-    for (let i = lowerBound(tokens, this.frozenEnd); i < tokens.length; i++) {
+    for (let i = lowerBound(tokens, this.#frozenEnd); i < tokens.length; i++) {
       const token = tokens[i]
       if (!token) break
       if (token.kind === 'blank') {
@@ -1714,13 +1714,13 @@ export class FrozenTailRenderer {
       break
     }
 
-    const currentLoose = this.listLoose || looseEvidence
-    if (currentLoose !== this.listLoose) {
+    const currentLoose = this.#listLoose || looseEvidence
+    if (currentLoose !== this.#listLoose) {
       // Tight→loose flip: frozen items were rendered tight and are now wrong —
       // one-time fallback per list (looseness never reverts, so the rebuilt
       // state freezes loose from then on). With nothing frozen yet, just adopt.
-      if (this.listFrozenLis > 0) return 'fallback'
-      this.listLoose = currentLoose
+      if (this.#listFrozenLis > 0) return 'fallback'
+      this.#listLoose = currentLoose
     }
 
     // Freeze every settled item: all but the last while the group can still
@@ -1733,9 +1733,9 @@ export class FrozenTailRenderer {
     const delta = renderListItemsSlice(
       complete,
       deltaItems,
-      this.listLoose,
+      this.#listLoose,
       linkRefs,
-      this.formingTail,
+      this.#formingTail,
     )
     // Same hazard as the top-level delta (gap F): never freeze an item slice
     // whose raw tags (benign inline, or any element under passthrough) are unbalanced.
@@ -1743,13 +1743,13 @@ export class FrozenTailRenderer {
     const tail = renderListItemsSlice(
       complete,
       tailItems,
-      this.listLoose,
+      this.#listLoose,
       linkRefs,
-      this.formingTail,
+      this.#formingTail,
     )
     this.renderedChars += delta.itemsHtml.length + tail.itemsHtml.length
 
-    const hasTask = this.listHasTask || delta.anyTask || tail.anyTask
+    const hasTask = this.#listHasTask || delta.anyTask || tail.anyTask
     const open = listGroupOpenTag(sig, hasTask)
     const close = listGroupCloseTag(sig)
 
@@ -1768,23 +1768,23 @@ export class FrozenTailRenderer {
     }
     /* c8 ignore stop */
     syncAttributes(listEl, templateList)
-    morphElementChildrenFrom(listEl, templateList, this.listFrozenLis)
+    morphElementChildrenFrom(listEl, templateList, this.#listFrozenLis)
 
     if (freezeCount > 0) {
       // Counted advance (gap C): parse the sanitized frozen slice alone.
       const countHost = completedEl.cloneNode(false) as HTMLElement
       setSanitizedHtml(countHost, `${open}${delta.itemsHtml}${close}`)
-      this.listFrozenLis += countHost.firstElementChild?.childNodes.length ?? 0
+      this.#listFrozenLis += countHost.firstElementChild?.childNodes.length ?? 0
       const lastFrozen = deltaItems[deltaItems.length - 1]
       if (lastFrozen) {
-        this.accumulateLabelCandidates(complete.slice(this.frozenEnd, lastFrozen.end))
-        this.frozenEnd = lastFrozen.end
-        this.frozenSource = complete.slice(0, this.frozenEnd)
+        this.#accumulateLabelCandidates(complete.slice(this.#frozenEnd, lastFrozen.end))
+        this.#frozenEnd = lastFrozen.end
+        this.#frozenSource = complete.slice(0, this.#frozenEnd)
       }
     }
-    this.listHasTask = hasTask
-    this.lastLinkRefKey = linkRefKey
-    this.lastLinkRefs = linkRefs
+    this.#listHasTask = hasTask
+    this.#lastLinkRefKey = linkRefKey
+    this.#lastLinkRefs = linkRefs
 
     if (ended) {
       // Promote the shared list to a fully frozen top-level node (the '\n'
@@ -1793,16 +1793,16 @@ export class FrozenTailRenderer {
       // Record the whole group as one frozen part (span only — its exact
       // whole-group render was never produced, so a link-ref patch that hits
       // it re-renders unconditionally).
-      this.frozenParts.push({ start: this.listStart, end: this.frozenEnd, rawHtml: null })
-      this.frozenNodeCount = this.listElIndex + 1
-      this.frozenHasHtml = true
-      this.resetListState()
+      this.#frozenParts.push({ start: this.#listStart, end: this.#frozenEnd, rawHtml: null })
+      this.#frozenNodeCount = this.#listElIndex + 1
+      this.#frozenHasHtml = true
+      this.#resetListState()
       return 'sealed'
     }
 
     // Still open: sweep stale top-level children after the list (block-level
     // pending elements appended by the previous frame).
-    while (completedEl.childNodes.length > this.listElIndex + 1) {
+    while (completedEl.childNodes.length > this.#listElIndex + 1) {
       completedEl.lastChild?.remove()
     }
     return 'handled'
@@ -1816,7 +1816,7 @@ export class FrozenTailRenderer {
    * `<details>` (exotic combined with footnotes) always full-morphs so its
    * open-element flag stays correct.
    */
-  private commitWithFootnotes(
+  #commitWithFootnotes(
     completedEl: HTMLElement,
     complete: string,
     tokens: BlockToken[],
@@ -1826,26 +1826,26 @@ export class FrozenTailRenderer {
   ): void {
     // Every footnote path reconciles the whole subtree under its own per-part
     // bookkeeping; the generic tail memo cannot stay coherent with it.
-    this.tailMemo = null
+    this.#tailMemo = null
     // Footnotes + a live re-root frame is an exotic combination the per-part
     // bookkeeping does not model; full-morph keeps it correct (and clears the
     // frames, matching the whole-document morph).
-    if (this.fnGaveUp || this.openFrames.length > 0 || complete.includes('<details')) {
-      this.fullMorph(completedEl, complete, tokens, linkRefKey, linkRefs)
+    if (this.#fnGaveUp || this.#openFrames.length > 0 || complete.includes('<details')) {
+      this.#fullMorph(completedEl, complete, tokens, linkRefKey, linkRefs)
       return
     }
     const canReuse =
-      this.fnActive && this.fnLinkRefKey === linkRefKey && complete.startsWith(this.fnSource)
-    if (canReuse && this.fnIncremental(completedEl, complete, tokens, linkRefs, footnoteDefs)) {
-      this.fnSource = complete
-      this.fnLinkRefKey = linkRefKey
+      this.#fnActive && this.#fnLinkRefKey === linkRefKey && complete.startsWith(this.#fnSource)
+    if (canReuse && this.#fnIncremental(completedEl, complete, tokens, linkRefs, footnoteDefs)) {
+      this.#fnSource = complete
+      this.#fnLinkRefKey = linkRefKey
       return
     }
-    this.fnRebuild(completedEl, complete, tokens, linkRefs, linkRefKey, footnoteDefs)
+    this.#fnRebuild(completedEl, complete, tokens, linkRefs, linkRefKey, footnoteDefs)
   }
 
   /** Render body parts + section items under a fresh footnote context. */
-  private renderFootnoteFrame(
+  #renderFootnoteFrame(
     complete: string,
     tokens: BlockToken[],
     linkRefs: LinkReferenceMap,
@@ -1861,7 +1861,7 @@ export class FrozenTailRenderer {
       // section (reads ctx.order) — exactly renderMarkdownCore's sequence.
       const parts = renderBlocksToParts(complete, tokens, {
         linkRefs,
-        ...committedRenderOpts(this.formingTail),
+        ...committedRenderOpts(this.#formingTail),
       })
       const items = renderFootnoteSectionItems(ctx, linkRefs)
       return { parts, items, ctx }
@@ -1876,26 +1876,26 @@ export class FrozenTailRenderer {
    * `fnRebuild` and the full incremental path so the fast path can resume after
    * either.
    */
-  private captureFootnoteFastState(
+  #captureFootnoteFastState(
     complete: string,
     parts: RenderedPart[],
     ctx: FootnoteContext,
   ): void {
-    this.fnCtx = ctx
-    this.fnPartLabels = parts.map((p) => footnoteRefLabelsIn(complete.slice(p.start, p.end)))
-    this.fnBodyOrder = []
-    this.fnBodyCount = new Map()
+    this.#fnCtx = ctx
+    this.#fnPartLabels = parts.map((p) => footnoteRefLabelsIn(complete.slice(p.start, p.end)))
+    this.#fnBodyOrder = []
+    this.#fnBodyCount = new Map()
     const seen = new Set<string>()
-    for (const labels of this.fnPartLabels) {
+    for (const labels of this.#fnPartLabels) {
       for (const label of labels) {
-        this.fnBodyCount.set(label, (this.fnBodyCount.get(label) ?? 0) + 1)
+        this.#fnBodyCount.set(label, (this.#fnBodyCount.get(label) ?? 0) + 1)
         if (!seen.has(label)) {
           seen.add(label)
-          this.fnBodyOrder.push(label)
+          this.#fnBodyOrder.push(label)
         }
       }
     }
-    this.fnBodyEnd = parts.length > 0 ? (parts[parts.length - 1]?.end ?? 0) : 0
+    this.#fnBodyEnd = parts.length > 0 ? (parts[parts.length - 1]?.end ?? 0) : 0
   }
 
   /**
@@ -1905,7 +1905,7 @@ export class FrozenTailRenderer {
    * captured element count doesn't match the rendered parts (raw-HTML stripping
    * changed the node shape), it gives up to plain full-morph for this stream.
    */
-  private fnRebuild(
+  #fnRebuild(
     completedEl: HTMLElement,
     complete: string,
     tokens: BlockToken[],
@@ -1913,7 +1913,7 @@ export class FrozenTailRenderer {
     linkRefKey: string,
     footnoteDefs: FootnoteDefinitionMap,
   ): void {
-    const { parts, items, ctx } = this.renderFootnoteFrame(complete, tokens, linkRefs, footnoteDefs)
+    const { parts, items, ctx } = this.#renderFootnoteFrame(complete, tokens, linkRefs, footnoteDefs)
     const body = parts.map((p) => p.html).join('\n')
     const section = wrapFootnoteSection(items, ctx.idPrefix)
     const rawHtml = section === '' ? body : body === '' ? section : `${body}\n${section}`
@@ -1925,16 +1925,16 @@ export class FrozenTailRenderer {
 
     // Generic frozen bookkeeping is now stale (fn mode owns the subtree); clear
     // it so a later return to the generic path rebuilds from scratch.
-    this.frozenEnd = 0
-    this.frozenSource = ''
-    this.frozenHasHtml = false
-    this.frozenNodeCount = 0
-    this.frozenParts = []
-    this.frozenPartsReliable = true
-    this.resetListState()
-    this.lastLinkRefKey = linkRefKey
-    this.lastLinkRefs = linkRefs
-    this.frozenLabelCandidates.clear()
+    this.#frozenEnd = 0
+    this.#frozenSource = ''
+    this.#frozenHasHtml = false
+    this.#frozenNodeCount = 0
+    this.#frozenParts = []
+    this.#frozenPartsReliable = true
+    this.#resetListState()
+    this.#lastLinkRefKey = linkRefKey
+    this.#lastLinkRefs = linkRefs
+    this.#frozenLabelCandidates.clear()
 
     // Re-capture node handles: element children are the body parts in order,
     // then the section element (if any). Whitespace seams are text nodes and do
@@ -1945,18 +1945,18 @@ export class FrozenTailRenderer {
     if (els.length !== expected || (section !== '' && !sectionOl)) {
       // Node shape doesn't match the parts (e.g. passthrough stripped a raw
       // block): incremental mapping is unsafe — stay correct via full-morph.
-      this.resetFootnoteState()
-      this.fnGaveUp = true
+      this.#resetFootnoteState()
+      this.#fnGaveUp = true
       return
     }
-    this.fnBodyParts = parts.map((p, i) => ({ ...p, el: els[i] as HTMLElement }))
-    this.fnSectionItems = items
-    this.fnSectionOl = sectionOl
-    this.fnActive = true
-    this.fnGaveUp = false
-    this.fnSource = complete
-    this.fnLinkRefKey = linkRefKey
-    this.captureFootnoteFastState(complete, parts, ctx)
+    this.#fnBodyParts = parts.map((p, i) => ({ ...p, el: els[i] as HTMLElement }))
+    this.#fnSectionItems = items
+    this.#fnSectionOl = sectionOl
+    this.#fnActive = true
+    this.#fnGaveUp = false
+    this.#fnSource = complete
+    this.#fnLinkRefKey = linkRefKey
+    this.#captureFootnoteFastState(complete, parts, ctx)
   }
 
   /**
@@ -1967,24 +1967,24 @@ export class FrozenTailRenderer {
    * express: a different body-part count or boundary, a raw-HTML imbalance, a tag
    * change, or the section appearing/disappearing/shrinking.
    */
-  private fnIncremental(
+  #fnIncremental(
     completedEl: HTMLElement,
     complete: string,
     tokens: BlockToken[],
     linkRefs: LinkReferenceMap,
     footnoteDefs: FootnoteDefinitionMap,
   ): boolean {
-    const fast = this.fnFastCommit(completedEl, complete, tokens, linkRefs, footnoteDefs)
+    const fast = this.#fnFastCommit(completedEl, complete, tokens, linkRefs, footnoteDefs)
     if (fast !== 'skip') return fast === 'done'
 
-    const { parts, items, ctx } = this.renderFootnoteFrame(complete, tokens, linkRefs, footnoteDefs)
+    const { parts, items, ctx } = this.#renderFootnoteFrame(complete, tokens, linkRefs, footnoteDefs)
 
     // Structural guard: body must have the same parts at the same source spans
     // (footnote definitions render nothing, so committing one leaves the body
     // shape untouched — only reference numbering inside a part can change).
-    if (parts.length !== this.fnBodyParts.length) return false
+    if (parts.length !== this.#fnBodyParts.length) return false
     for (let i = 0; i < parts.length; i++) {
-      const cached = this.fnBodyParts[i]
+      const cached = this.#fnBodyParts[i]
       const part = parts[i]
       if (!cached || !part || cached.start !== part.start || cached.end !== part.end) return false
     }
@@ -1992,18 +1992,18 @@ export class FrozenTailRenderer {
     // Body: re-morph in place only the parts whose rendered HTML changed.
     for (let i = 0; i < parts.length; i++) {
       const part = parts[i]
-      const cached = this.fnBodyParts[i]
+      const cached = this.#fnBodyParts[i]
       if (!part || !cached || part.html === cached.html) continue
       if (part.html !== '' && hasUnfreezableRawHtml(part.html)) return false
-      if (!this.morphPartElement(completedEl, cached.el, part.html)) return false
+      if (!this.#morphPartElement(completedEl, cached.el, part.html)) return false
       cached.html = part.html
       this.renderedChars += part.html.length
     }
 
-    if (!this.syncFootnoteSection(completedEl, items)) return false
+    if (!this.#syncFootnoteSection(completedEl, items)) return false
     // Re-arm the fast path with the fresh context (body is unchanged, so the
     // scan metadata is identical; only the numbering context advanced).
-    this.captureFootnoteFastState(complete, parts, ctx)
+    this.#captureFootnoteFastState(complete, parts, ctx)
     return true
   }
 
@@ -2015,14 +2015,14 @@ export class FrozenTailRenderer {
    * `'skip'` (defer to the full path) on anything it can't safely express, or
    * `'rebuild'` when a morph guard fails mid-commit.
    */
-  private fnFastCommit(
+  #fnFastCommit(
     completedEl: HTMLElement,
     complete: string,
     tokens: BlockToken[],
     linkRefs: LinkReferenceMap,
     footnoteDefs: FootnoteDefinitionMap,
   ): 'done' | 'skip' | 'rebuild' {
-    const persisted = this.fnCtx
+    const persisted = this.#fnCtx
     if (!persisted) return 'skip'
     // The trailing body part holding a forming nested fence depends on staying
     // the streaming tail: a definition line at column 0 ends its list item /
@@ -2032,11 +2032,11 @@ export class FrozenTailRenderer {
     // per committed block, so keep the fast path for the common fence-free
     // part). The full incremental path re-renders and diffs every part. Only
     // the last part can be forming, so this stays O(last part).
-    const last = this.fnBodyParts.at(-1)
+    const last = this.#fnBodyParts.at(-1)
     if (
       last &&
       (last.html.includes(FORMING_FENCE_PRE_CLASS) ||
-        (this.formingTailChanged && MAY_HOLD_FENCE_RE.test(complete.slice(last.start, last.end))))
+        (this.#formingTailChanged && MAY_HOLD_FENCE_RE.test(complete.slice(last.start, last.end))))
     ) {
       return 'skip'
     }
@@ -2044,7 +2044,7 @@ export class FrozenTailRenderer {
     // (1) Body unchanged: everything committed past the body is a definition,
     // blank, or link-ref line (no new body block appeared).
     for (const token of tokens) {
-      if (token.end <= this.fnBodyEnd) continue
+      if (token.end <= this.#fnBodyEnd) continue
       if (
         token.kind !== 'footnote_def' &&
         token.kind !== 'blank' &&
@@ -2056,7 +2056,7 @@ export class FrozenTailRenderer {
 
     // (2) Resolved labels in scan order must extend the real rendered order as a
     // prefix — append-only, and the raw scan agrees with the actual numbering.
-    const resolvedNow = this.fnBodyOrder.filter((label) => footnoteDefs.has(label))
+    const resolvedNow = this.#fnBodyOrder.filter((label) => footnoteDefs.has(label))
     const prev = persisted.order
     if (resolvedNow.length < prev.length) return 'skip'
     for (let i = 0; i < prev.length; i++) if (resolvedNow[i] !== prev[i]) return 'skip'
@@ -2066,7 +2066,7 @@ export class FrozenTailRenderer {
     // path doesn't reproduce), and (4) no footnote content cites another footnote
     // (a section-first-use reference grows numbering outside the body order — its
     // label may not even appear in the body scan).
-    for (const label of resolvedNow) if ((this.fnBodyCount.get(label) ?? 0) !== 1) return 'skip'
+    for (const label of resolvedNow) if ((this.#fnBodyCount.get(label) ?? 0) !== 1) return 'skip'
     for (const def of footnoteDefs.values()) if (def.content.includes('[^')) return 'skip'
 
     if (newLabels.length === 0) return 'done' // e.g. an unreferenced definition committed
@@ -2080,31 +2080,31 @@ export class FrozenTailRenderer {
     const previous = getActiveFootnoteContext()
     setActiveFootnoteContext(ctx)
     try {
-      for (let i = 0; i < this.fnPartLabels.length; i++) {
-        const labels = this.fnPartLabels[i]
-        const cached = this.fnBodyParts[i]
+      for (let i = 0; i < this.#fnPartLabels.length; i++) {
+        const labels = this.#fnPartLabels[i]
+        const cached = this.#fnBodyParts[i]
         if (!labels || !cached || !labels.some((label) => newSet.has(label))) continue
         const partTokens = tokens.filter((t) => t.start >= cached.start && t.end <= cached.end)
         const html = renderBlocksToParts(complete, partTokens, {
           linkRefs,
-          ...committedRenderOpts(this.formingTail),
+          ...committedRenderOpts(this.#formingTail),
         })
           .map((p) => p.html)
           .join('\n')
         if (html !== '' && hasUnfreezableRawHtml(html)) return 'rebuild'
-        if (!this.morphPartElement(completedEl, cached.el, html)) return 'rebuild'
+        if (!this.#morphPartElement(completedEl, cached.el, html)) return 'rebuild'
         cached.html = html
         this.renderedChars += html.length
       }
-      appendedItems = renderFootnoteSectionItems(ctx, linkRefs, this.fnSectionItems.length)
+      appendedItems = renderFootnoteSectionItems(ctx, linkRefs, this.#fnSectionItems.length)
     } finally {
       setActiveFootnoteContext(previous)
     }
 
-    if (!this.syncFootnoteSection(completedEl, [...this.fnSectionItems, ...appendedItems])) {
+    if (!this.#syncFootnoteSection(completedEl, [...this.#fnSectionItems, ...appendedItems])) {
       return 'rebuild'
     }
-    this.fnCtx = ctx
+    this.#fnCtx = ctx
     return 'done'
   }
 
@@ -2114,7 +2114,7 @@ export class FrozenTailRenderer {
    * change within the block). Returns false — signalling a rebuild — if the part
    * no longer sanitizes to a single element of the same tag.
    */
-  private morphPartElement(completedEl: HTMLElement, el: HTMLElement, partHtml: string): boolean {
+  #morphPartElement(completedEl: HTMLElement, el: HTMLElement, partHtml: string): boolean {
     const host = completedEl.cloneNode(false) as HTMLElement
     this.parsedChars += partHtml.length
     setPresanitizedHtml(host, sanitizeRenderedMarkdown(partHtml))
@@ -2142,11 +2142,11 @@ export class FrozenTailRenderer {
    * false — signalling a rebuild — when the section must appear, disappear, or
    * its item shape can't be mapped.
    */
-  private syncFootnoteSection(completedEl: HTMLElement, items: string[]): boolean {
-    const prev = this.fnSectionItems
-    if (items.length === 0) return this.fnSectionOl === null
+  #syncFootnoteSection(completedEl: HTMLElement, items: string[]): boolean {
+    const prev = this.#fnSectionItems
+    if (items.length === 0) return this.#fnSectionOl === null
     // The section first appears (or a dropped section must reappear) via rebuild.
-    if (!this.fnSectionOl) return false
+    if (!this.#fnSectionOl) return false
 
     let firstChanged = 0
     const min = Math.min(prev.length, items.length)
@@ -2158,20 +2158,20 @@ export class FrozenTailRenderer {
     setSanitizedHtml(host, `<ol>${items.slice(firstChanged).join('')}</ol>`)
     const templateOl = host.firstElementChild
     if (!(templateOl instanceof HTMLElement) || templateOl.tagName !== 'OL') return false
-    morphElementChildrenFrom(this.fnSectionOl, templateOl, firstChanged)
-    this.fnSectionItems = items
+    morphElementChildrenFrom(this.#fnSectionOl, templateOl, firstChanged)
+    this.#fnSectionItems = items
     this.renderedChars += items.slice(firstChanged).join('').length
     return true
   }
 
-  private fullMorph(
+  #fullMorph(
     completedEl: HTMLElement,
     complete: string,
     tokens: BlockToken[],
     linkRefKey: string,
     linkRefs: LinkReferenceMap,
   ): void {
-    const rawHtml = renderCommittedMarkdownUnsafe(complete, tokens, this.formingTail)
+    const rawHtml = renderCommittedMarkdownUnsafe(complete, tokens, this.#formingTail)
     // A still-forming `<details>` reaches here every commit (its unbalanced tag
     // trips the freeze guard); flag it off the unsanitized render, before the
     // sink balances the tree.
@@ -2179,19 +2179,19 @@ export class FrozenTailRenderer {
     const html = sanitizeRenderedMarkdown(rawHtml)
     this.renderedChars += html.length
     this.parsedChars += html.length
-    this.tailMemo = null
-    this.frozenParts = []
-    this.frozenPartsReliable = true
+    this.#tailMemo = null
+    this.#frozenParts = []
+    this.#frozenPartsReliable = true
     morphInnerHtml(completedEl, html)
-    this.frozenEnd = 0
-    this.frozenSource = ''
-    this.frozenHasHtml = false
-    this.frozenNodeCount = 0
-    this.lastLinkRefKey = linkRefKey
-    this.lastLinkRefs = new Map(linkRefs)
-    this.frozenLabelCandidates.clear()
-    this.resetListState()
-    this.resetFootnoteState()
-    this.resetFrames()
+    this.#frozenEnd = 0
+    this.#frozenSource = ''
+    this.#frozenHasHtml = false
+    this.#frozenNodeCount = 0
+    this.#lastLinkRefKey = linkRefKey
+    this.#lastLinkRefs = new Map(linkRefs)
+    this.#frozenLabelCandidates.clear()
+    this.#resetListState()
+    this.#resetFootnoteState()
+    this.#resetFrames()
   }
 }
