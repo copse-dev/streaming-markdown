@@ -1,0 +1,113 @@
+import type { BlockToken } from './block-tokenizer.ts'
+import { canExtendAcrossBlank, endsWithBlankLine } from './boundary-input.ts'
+import type { DefinitionIndex, DefinitionState } from './definition-index.ts'
+
+/** End of the final LF-terminated line, in JS string offsets. */
+function lineEnd(content: string): number {
+  return content.lastIndexOf('\n') + 1
+}
+
+/** Each renderer gets its own scanner. The default implementation is stateless. */
+export function createLineScanner(): (content: string) => number {
+  return lineEnd
+}
+
+function index<T>(): DefinitionIndex<T> {
+  const sealed = new Map<string, T>()
+  return {
+    seal(label, value) {
+      if (sealed.has(label)) return false
+      sealed.set(label, value)
+      return true
+    },
+    view(suffix) {
+      const merged = new Map(sealed)
+      for (const [label, value] of suffix) {
+        if (!merged.has(label)) merged.set(label, value)
+      }
+      return merged
+    },
+  }
+}
+
+export function createDefinitions(): DefinitionState {
+  return { links: index(), notes: index() }
+}
+
+/**
+ * Walk `tokens` from `fromIdx`, returning the furthest safe boundary found:
+ * the token count and source offset just past a qualifying complete blank.
+ * Returns the input position when no further safe boundary exists.
+ *
+ * A complete `blank` whose nearest preceding non-blank kind cannot extend across
+ * blanks is sealed at the tokenizer level and is safe immediately (paragraphs,
+ * setext, tables, fences — see incremental-scan.ts). A complete `blank` after an
+ * *extendable* kind (`list_item`/`indented_code`/`blockquote`/`footnote_def`) is
+ * only *provisionally* safe (#111): that container can still grow backward across
+ * the blank as long as the line after it is absent or unfrozen (an all-whitespace
+ * tail can gain indentation and become an indented continuation; nothing has yet
+ * proved the blank a real separator). Such a blank is promoted to a real boundary
+ * only once a later **complete** (newline-terminated) non-blank token appears: a
+ * terminated line downstream freezes every break decision up to it — the
+ * container's extent can no longer change under append — so the intervening blank
+ * is provably a separator. An open indented-code token can precede a
+ * complete blank (CommonMark 85), so remember its kind even while open.
+ * This keeps list-/blockquote-shaped streams O(n): once an
+ * item/quote is followed by the next completed block it freezes, instead of
+ * re-tokenizing the whole container from its top on every update.
+ */
+export function advanceSafeBoundary(
+  source: string,
+  tokens: BlockToken[],
+  fromIdx: number,
+  fromOffset: number,
+  lastNonBlankKind: BlockToken['kind'] | null,
+): { tokenCount: number; offset: number; lastNonBlankKind: BlockToken['kind'] | null } {
+  let tokenCount = fromIdx
+  let offset = fromOffset
+  let lastKind = lastNonBlankKind
+  // Furthest provisional boundary (a blank-line boundary after an extendable
+  // kind) not yet confirmed by a downstream terminated block. Promoted in full
+  // when one is seen.
+  let pending: { tokenCount: number; offset: number } | null = null
+  for (let i = fromIdx; i < tokens.length; i++) {
+    const token = tokens[i]
+    if (!token) break
+    if (token.kind === 'blank') {
+      if (token.status !== 'complete') continue
+      if (lastKind === null || !canExtendAcrossBlank(lastKind)) {
+        // Tokenizer-sealed: safe immediately, and it supersedes any pending
+        // extendable boundary before it.
+        tokenCount = i + 1
+        offset = token.end
+        pending = null
+      } else {
+        // Provisionally safe: remember the furthest such blank; a later
+        // complete non-blank token promotes it.
+        pending = { tokenCount: i + 1, offset: token.end }
+      }
+      continue
+    }
+    // A terminated non-blank token freezes everything before it, so any pending
+    // extendable boundary is now a proven separator.
+    if (pending && token.status === 'complete') {
+      tokenCount = pending.tokenCount
+      offset = pending.offset
+      pending = null
+    }
+    lastKind = token.kind
+    // A complete extendable token can swallow its own trailing blank line
+    // (ordered / loose list items, footnote defs) instead of leaving a separate
+    // `blank` token. Its end sits on a blank-line boundary, so it is provisionally
+    // safe on the same terms as a blank token — promoted once a later complete
+    // token proves the container stopped there rather than folding onward.
+    if (
+      token.status === 'complete' &&
+      canExtendAcrossBlank(token.kind) &&
+      endsWithBlankLine(source, token.start, token.end)
+    ) {
+      pending = { tokenCount: i + 1, offset: token.end }
+    }
+  }
+  return { tokenCount, offset, lastNonBlankKind: lastKind }
+}
