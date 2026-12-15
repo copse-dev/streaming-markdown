@@ -104,7 +104,9 @@ These are executable checks. This integration has no end-to-end Lean proof.
 * One list-marker classifier replaces four tokenizer patterns. Rust reads at
   most the first 14 UTF-16 units, enough for three leading spaces, nine
   digits, a marker and its following separator. Marker consumption is ASCII
-  only. The host still determines whether the rest is empty, expands
+  only. The adapter remembers one valid marker-plus-space/tab prefix, never
+  retaining the rest of the line or reusing a marker that ended at EOF.
+  The host still determines whether the rest is empty, expands
   indentation beyond the marker and decides what can interrupt a paragraph.
 * For each scanner pass the host classifies only the unsealed suffix in
   a fresh Uint8Array, one byte per token. It remembers the preceding

@@ -132,11 +132,23 @@ export function isThematicBreak(line: string): boolean {
     && thematicBreak(encoder.encode(line.slice(i)))
 }
 
+// Tokenization often asks about the same marker several times. Cache one
+// confirmed ASCII prefix including the separator, never the line's content.
+// End-of-line markers cannot be cached as prefixes: "1." is not "1.x".
+let markerPrefix = ''
+let lastMarker: Readonly<ReturnType<typeof listMarker>> | undefined
+
 export function readListMarker(line: string) {
+  if (lastMarker && line.startsWith(markerPrefix)) return lastMarker
   let i = 0
   while (i < 3 && line.charCodeAt(i) === 32) i++
   const first = line.charCodeAt(i)
   if (!(first >= 48 && first <= 57 || first === 45 || first === 42 || first === 43)) return null
   const result = listMarker(encoder.encode(line.slice(0, 14)))
-  return result.end ? result : null
+  if (!result.end) return null
+  if (line.length > result.end) {
+    markerPrefix = line.slice(0, result.end + 1)
+    lastMarker = result
+  }
+  return result
 }

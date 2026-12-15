@@ -52,3 +52,11 @@ test('streaming list ambiguities and marker changes preserve offset and status',
     }
   }
 })
+
+test('repeated valid prefixes never misclassify a different separator or EOF', () => {
+  const lines = ['  0001. a', '  0001. b', '  0001.', '  0001.x', '  0001.\u00a0',
+    '  0001.\t', '  0001. k', '  0001)', '  0001)x', '  0001. z']
+  assert.deepEqual(lines.map(port.parseOrderedListMarker), [1, 1, 1, null, null, 1, 1, 1, null, 1])
+  assert.deepEqual(lines.map(port.isEmptyListItemLine),
+    [false, false, true, false, false, true, false, true, false, false])
+})
