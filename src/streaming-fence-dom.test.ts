@@ -1,6 +1,7 @@
 import '../tests/setup-dom-jsdom.ts'
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
+import { withConfig } from './config.ts'
 import {
   buildFormingFenceHtml,
   clearFormingFenceDom,
@@ -95,5 +96,43 @@ describe('clearFormingFenceDom', () => {
     el.innerHTML = '<pre class="stream-fence-forming"><code>x</code></pre>'
     clearFormingFenceDom(el)
     assert.equal(el.childNodes.length, 0)
+  })
+})
+
+describe('streamed fence text identity', () => {
+  it('extends ordinary code without replacing visible text or resetting a selection range', () => {
+    withConfig({ codeHighlighter: null }, () => {
+      const el = container()
+      syncFormingFenceDom(el, '\x60\x60\x60\nfirst')
+      const code = el.querySelector('code')!
+      const text = code.firstChild!
+      const range = document.createRange()
+      range.setStart(text, 1)
+      range.setEnd(text, 4)
+      syncFormingFenceDom(el, '\x60\x60\x60\nfirst second')
+      assert.equal(code.firstChild, text)
+      assert.equal(range.toString(), 'irs')
+      assert.equal(code.textContent, 'first second')
+    })
+  })
+
+  it('keeps unchanged highlighted text nodes when later code arrives', () => {
+    const el = container()
+    syncFormingFenceDom(el, '\x60\x60\x60ts\nconst x = 1')
+    const word = el.querySelector('.hljs-keyword')!
+    const text = word.firstChild!
+    syncFormingFenceDom(el, '\x60\x60\x60ts\nconst x = 1\nconst y = 2')
+    assert.equal(el.querySelector('.hljs-keyword'), word)
+    assert.equal(word.firstChild, text)
+  })
+
+  it('extends Mermaid source in the same text node', () => {
+    const el = container()
+    syncFormingFenceDom(el, '\x60\x60\x60mermaid\ngraph TD')
+    const pre = el.querySelector('pre')!
+    const text = pre.firstChild!
+    syncFormingFenceDom(el, '\x60\x60\x60mermaid\ngraph TD\nA-->B')
+    assert.equal(pre.firstChild, text)
+    assert.equal(pre.textContent, 'graph TD\nA-->B')
   })
 })

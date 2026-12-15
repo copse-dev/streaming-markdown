@@ -837,7 +837,7 @@ function tryPendingFastPath(
     return false
   }
 
-  st.text.data = st.textData + appended
+  st.text.appendData(appended)
   st.pending = pending
   st.stripped = stripped
   st.revealed = revealed

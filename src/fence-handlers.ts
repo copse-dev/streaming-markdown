@@ -1,3 +1,4 @@
+import { syncPlainText } from './streaming-text-dom.ts'
 import { activeConfig } from './config.ts'
 import { escapeMermaidHtml } from './escape.ts'
 import { mathBlockHtml, syncFormingMathBlockDom } from './math-block.ts'
@@ -96,7 +97,7 @@ const mermaidFenceHandler: FenceHandler = {
         container.append(diagram)
       }
       const pre = diagram.querySelector('pre.mermaid')
-      if (pre) pre.textContent = code
+      if (pre) syncPlainText(pre, code)
     },
   },
 }

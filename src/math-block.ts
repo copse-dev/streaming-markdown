@@ -1,3 +1,4 @@
+import { syncPlainText } from './streaming-text-dom.ts'
 import { dropTrailingNewline } from './block-patterns.ts'
 import { escapeHtml } from './escape.ts'
 
@@ -169,5 +170,5 @@ export function syncFormingMathBlockDom(
     container.append(block)
   }
   const pre = block.querySelector('pre.math')
-  if (pre) pre.textContent = source
+  if (pre) syncPlainText(pre, source)
 }
