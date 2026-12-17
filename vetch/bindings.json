@@ -6,6 +6,7 @@
     "advance": "advance",
     "code_span": "codeSpan",
     "footnote_end": "footnoteEnd",
+    "hold_step": "holdStep",
     "indent": "indent",
     "label_step": "labelStep",
     "list_marker": "listMarker",

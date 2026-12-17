@@ -318,6 +318,71 @@ function footnoteCases(api, backend, control) {
   return out
 }
 
+// Keep an earlier citation selected as the active tail acquires a code
+// mask, closes, rewinds, or provides a definition for that citation.
+function pendingFootnoteCases(api, backend) {
+  const results = []
+  for (const footnotes of [true, false]) {
+    const calls = []
+    const pass = {
+      name: 'pending-note-control', apply: value => value,
+      holdStart(text, mask) {
+        calls.push([text, mask.slice()])
+        const at = text.indexOf('@')
+        return at < 0 ? text.length : at
+      },
+    }
+    const options = { footnotes, linkReferences: true, sanitizerBackend: backend, inlinePasses: [pass] }
+    const base = '# Fixed\n\nSee **field** and *guide* here[^a].\n\nPinned.\n\nTyping '
+    const host = document.body.appendChild(document.createElement('div'))
+    const renderer = new api.StreamingMarkdownRenderer(host, options)
+    renderer.update(base)
+    const [p, suffix] = host.querySelectorAll('p')
+    const anchor = p.querySelector('em').firstChild
+    const focus = p.querySelector('strong').firstChild
+    const stable = [anchor, focus, suffix.firstChild, host.querySelector('h1').firstChild]
+    const sel = getSelection()
+    sel.setBaseAndExtent(anchor, 4, focus, 1)
+    const observer = new MutationObserver(() => {})
+    observer.observe(host, { subtree: true, characterData: true, childList: true })
+    const frame = (method, tail) => {
+      const source = base + tail
+      calls.length = 0
+      renderer[method](method === 'update' ? source : undefined)
+      const changed = observer.takeRecords().some(r => stable.includes(r.target) ||
+        [...r.removedNodes].some(n => stable.some(text => n.contains(text))))
+      if (changed || !stable.every(n => n.isConnected) || host.querySelector('p') !== p ||
+          anchor !== p.querySelector('em').firstChild || focus !== p.querySelector('strong').firstChild ||
+          sel.anchorNode !== anchor || sel.focusNode !== focus || sel.anchorOffset !== 4 ||
+          sel.focusOffset !== 1 || sel.direction !== 'backward' || sel.toString() !== 'ield and guid') {
+        throw new Error('Changed selection or committed text ' + JSON.stringify([footnotes, method, tail]))
+      }
+      results.push([host.innerHTML, host.innerText, calls.slice()])
+      if (method === 'finish' && host.querySelector('.stream-complete').innerHTML !== api.renderMarkdown(source, options)) {
+        throw new Error('Incorrect pending footnote finish ' + JSON.stringify([footnotes, tail]))
+      }
+    }
+    for (const tail of ['[^a]\n\n[^a]: late 😀', '\\[^a', '\\\\[^a', '[^a\\]', '[^a[^b',
+      '\x60[^a\x60[^b', '[^😀\u2028b', '[^\u200b]', 'a@[^b', '[^a\r\n', '[^a\uFEFFb']) {
+      // First stream without settling. Then exercise EOF at every cut.
+      for (let end = 0; end <= tail.length; end++) frame('update', tail.slice(0, end))
+      frame('finish', tail)
+      for (let end = 0; end <= tail.length; end++) {
+        frame('update', tail.slice(0, end))
+        frame('finish', tail.slice(0, end))
+      }
+    }
+    for (const tail of ['[^a', '[^b', '\x60[^b', '\x60[^b\x60', '\x60[^b', '\\[^b', '[^', '', '[^a]']) {
+      frame('update', tail)
+    }
+    frame('finish', '[^a]')
+    observer.disconnect()
+    sel.removeAllRanges()
+    host.remove()
+  }
+  return results
+}
+
 // The same confirming-token guard applies to lists and indented code.
 // An ordered list can reopen even if the first line of a table is unchanged.
 function containerCases(api, backend, control) {
@@ -440,6 +505,8 @@ const bundle = await build({
       'window.brackets = () => [control, ts, port].map((api, i) => bracketCases(api, dompurifyBackend, i !== 0))',
       'const footnoteCases = ' + footnoteCases.toString(),
       'window.notes = () => [control, ts, port].map((api, i) => footnoteCases(api, dompurifyBackend, i === 0))',
+      'const pendingFootnoteCases = ' + pendingFootnoteCases.toString(),
+      'window.holds = () => [control, ts, port].map(api => pendingFootnoteCases(api, dompurifyBackend))',
       'const containerCases = ' + containerCases.toString(),
       'window.containers = () => [control, ts, port].map((api, i) => containerCases(api, dompurifyBackend, i === 0))',
       'const controls = ' + controls.toString(),
@@ -505,6 +572,11 @@ for (const engine of [firefox, webkit, chromium]) {
         else assert.deepEqual(emittedNotes[i], frame)
       })
       t.diagnostic(notes.length + ' footnote frames, stale controls ' + notes.filter(f => f.stale).length)
+      const [holds, tsHolds, portHolds] = await page.evaluate(() => window.holds())
+      assert.deepEqual(portHolds, tsHolds)
+      assert.deepEqual(portHolds, holds)
+      assert.ok(portHolds.some(frame => frame[2].length))
+      t.diagnostic(portHolds.length + ' pending footnote frames')
       const [prior, currentBlocks, emittedBlocks] = await page.evaluate(() => window.containers())
       assert.deepEqual(emittedBlocks, currentBlocks)
       assert.deepEqual(emittedBlocks.map(f => f.expected), prior.map(f => f.expected))

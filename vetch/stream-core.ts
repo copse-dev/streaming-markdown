@@ -4,7 +4,7 @@ import type { BlockToken } from './block-tokenizer.ts'
 import { canExtendAcrossBlank, endsWithBlankLine } from './boundary-input.ts'
 import type { DefinitionIndex, DefinitionState } from './definition-index.ts'
 
-import { classifyFenceBytes, advance, codeSpan, definitions, definitionSlot, indent, labelStep, listMarker, payloadEnd, referenceGapBytes, safePrefix, scanReferenceBrackets, thematicBreak } from './generated/core.mjs'
+import { classifyFenceBytes, advance, codeSpan, definitions, definitionSlot, holdStep, indent, labelStep, listMarker, payloadEnd, referenceGapBytes, safePrefix, scanReferenceBrackets, thematicBreak } from './generated/core.mjs'
 
 export { footnoteEnd } from './generated/core.mjs'
 
@@ -247,4 +247,17 @@ export function collapseLabel(label: string): string {
     } else if (state === 3) key += ' '
   }
   return key + label.slice(start)
+}
+
+// Recompute from this snapshot. Even an unchanged prefix can acquire
+// a different code-span mask when a closing delimiter arrives.
+export function pendingFootnote(s: string, mask: boolean[]): number {
+  if (!s.includes('[^')) return s.length
+  let latest = 0
+  let eligible = false
+  let odd = false
+  for (let i = 0; i < s.length; i++) {
+    ;({ latest, eligible, odd } = holdStep(s.charCodeAt(i), i, !!mask[i], latest, eligible, odd))
+  }
+  return latest ? latest - 1 : s.length
 }
