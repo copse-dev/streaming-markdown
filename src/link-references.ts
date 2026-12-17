@@ -1,7 +1,7 @@
 import { decodeHtmlEntities } from './entity-decoder.ts'
 import { canonicalizeEscapedPunctuation } from './backslash-escapes.ts'
 import { activeConfig } from './config.ts'
-import { hasUnescapedBrackets, linkPayloadEnd } from './stream-core.ts'
+import { hasUnescapedBrackets, linkPayloadEnd, referenceGap } from './stream-core.ts'
 
 /**
  * Whether link reference definitions are active for the current render (default
@@ -107,26 +107,6 @@ function parseTitleToken(source: string, at: number): { title: string; end: numb
   return { title: decodeHtmlCharRefs(decodeDestinationEscapes(source.slice(at + 1, end - 1))), end }
 }
 
-/**
- * Skip the whitespace that must separate a destination from its title: at
- * least one space/tab/newline, at most one newline (a blank line ends the
- * construct). Returns `null` when there is no whitespace at `from` — a title
- * jammed against the destination is not a title (spec 201).
- */
-function skipTitleGap(source: string, from: number): number | null {
-  let i = from
-  let sawNewline = false
-  while (i < source.length) {
-    const c = source[i]
-    if (c === ' ' || c === '\t') i++
-    else if (c === '\n' && !sawNewline) {
-      sawNewline = true
-      i++
-    } else break
-  }
-  return i === from ? null : i
-}
-
 /** Parse a link destination (angle-bracketed or bare) with no title attached. */
 function parseBareDestination(source: string, start: number): { href: string; end: number } | null {
   const end = linkPayloadEnd(source, start, false)
@@ -163,14 +143,6 @@ export interface LinkReferenceDefinitionSpan {
   end: number
 }
 
-/** Offset past the line end at `from` when only spaces/tabs remain on it, else null. */
-function cleanLineEnd(source: string, from: number): number | null {
-  let i = from
-  while (i < source.length && (source[i] === ' ' || source[i] === '\t')) i++
-  if (i >= source.length) return i
-  return source[i] === '\n' ? i + 1 : null
-}
-
 /**
  * Parse one link reference definition anchored at `start` — the `[` that opens
  * the label. The caller is responsible for the line-start / up-to-3-spaces
@@ -188,41 +160,21 @@ export function parseLinkReferenceDefinitionAt(
   const labelPart = parseBracketedLabel(source, start)
   if (!labelPart || BLANK_LINE_RE.test(labelPart.label)) return null
   if (source[labelPart.end] !== ':') return null
-  let j = labelPart.end + 1
-  // Spaces/tabs and at most one line ending separate the colon from the
-  // destination (CommonMark ref-def whitespace).
-  let sawNewline = false
-  while (j < source.length) {
-    const c = source[j]
-    if (c === ' ' || c === '\t') {
-      j++
-    } else if (c === '\n' && !sawNewline) {
-      sawNewline = true
-      j++
-    } else {
-      break
-    }
-  }
-  const dest = parseBareDestination(source, j)
+  const dest = parseBareDestination(source, referenceGap(source, labelPart.end + 1).end)
   if (!dest) return null
 
-  const gap = skipTitleGap(source, dest.end)
-  if (gap !== null) {
-    const title = parseTitleToken(source, gap)
+  const gap = referenceGap(source, dest.end)
+  if (gap.end !== dest.end) {
+    const title = parseTitleToken(source, gap.end)
     if (title) {
-      const end = cleanLineEnd(source, title.end)
-      if (end !== null) {
-        return { label: labelPart.label, href: dest.href, title: title.title, end }
-      }
-      // Dirty tail after the title: when the title began on its own line the
-      // definition still stands without it (spec 207); on the destination's
-      // line the whole definition fails (spec 197).
-      if (!source.slice(dest.end, gap).includes('\n')) return null
+      const end = referenceGap(source, title.end).line
+      if (end !== null) return { label: labelPart.label, href: dest.href, title: title.title, end }
     }
   }
-  const end = cleanLineEnd(source, dest.end)
-  if (end === null) return null
-  return { label: labelPart.label, href: dest.href, end }
+  // A malformed title on its own line can leave a complete destination
+  // behind. Same-line junk has no clean line end to roll back to.
+  if (gap.line === null) return null
+  return { label: labelPart.label, href: dest.href, end: gap.line }
 }
 
 /**
@@ -270,33 +222,33 @@ export function lookupLinkReference(
   return refs.get(normalizeReferenceLabel(decodeEscapes(label)))
 }
 
+// Unlike a title gap, padding inside parentheses can cross multiple LFs.
+function skipInlinePadding(source: string, i: number): number {
+  while (source[i] === ' ' || source[i] === '\t' || source[i] === '\n') i++
+  return i
+}
+
 /** Parse inline destination inside `(...)` after a link label. */
 export function parseInlineLinkDestination(
   source: string,
   openParenIndex: number,
 ): { href: string; end: number; title?: string } | null {
   if (source[openParenIndex] !== '(') return null
-  let j = openParenIndex + 1
-  while (j < source.length && (source[j] === ' ' || source[j] === '\t' || source[j] === '\n')) j++
+  const j = skipInlinePadding(source, openParenIndex + 1)
   if (source[j] === ')') return { href: '', end: j + 1 }
   const dest = parseBareDestination(source, j)
   if (!dest) return null
   let end = dest.end
   let title: string | undefined
-  const gap = skipTitleGap(source, dest.end)
-  if (gap !== null) {
+  const gap = referenceGap(source, dest.end).end
+  if (gap !== dest.end) {
     const titlePart = parseTitleToken(source, gap)
     if (titlePart) {
       title = titlePart.title
       end = titlePart.end
     }
   }
-  while (
-    end < source.length &&
-    (source[end] === ' ' || source[end] === '\t' || source[end] === '\n')
-  ) {
-    end++
-  }
+  end = skipInlinePadding(source, end)
   if (source[end] !== ')') return null
   return {
     href: dest.href,

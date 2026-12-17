@@ -6,6 +6,7 @@ export function codeSpan(input: Uint8Array, from: number): { open: number; width
 export function definitions(): { readonly [$mapKind]: "u32" };
 export function definitionSlot(index: { readonly [$mapKind]: "u32" }, label: string, commit: boolean): number;
 export function classifyFenceBytes(line: Uint8Array): { start: number; width: number; closing: boolean };
+export function referenceGapBytes(input: Uint8Array, eof: boolean): { width: number; line: number; more: boolean };
 export function indent(chunk: Uint8Array, col: number, strip: boolean): { consumed: number; col: number };
 export function listMarker(prefix: Uint8Array): { end: number; delimiter: number; number: number };
 export function payloadEnd(input: Uint8Array, title: boolean, eof: boolean): { end: number; more: boolean };

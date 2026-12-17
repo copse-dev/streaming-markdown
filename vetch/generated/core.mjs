@@ -434,6 +434,42 @@ function $rust_classify_fence(line) {
   return v0;
 }
 
+function $rust_reference_gap(input, eof) {
+  $bytes(input);
+  $bool(eof);
+  let v0, width, line, byte, more, v38;
+  width = 0;
+  line = 0;
+  $loop0: while (width < input.length) {
+    v38 = $index(input, width);
+    byte = v38;
+    if (byte === 10) {
+      if (line !== 0) {
+        break $loop0;
+      }
+      line = ($add(width, 1));
+    } else {
+      if (byte !== 32) {
+        if (byte !== 9) {
+          break $loop0;
+        }
+      }
+    }
+    width = ($add(width, 1));
+  }
+  more = false;
+  if (width === (input.length)) {
+    if (eof) {
+      if (line === 0) {
+        line = width;
+      }
+    } else {
+      more = true;
+    }
+  }
+  return { width: width, line: line, more: more };
+}
+
 function $rust_indent(chunk, col, strip) {
   $bytes(chunk);
   $u32(col);
@@ -784,4 +820,4 @@ function $rust_thematic_break(line) {
   return false;
 }
 
-export { $rust_advance as advance, $rust_safe_prefix as safePrefix, $rust_code_span as codeSpan, $rust_definitions as definitions, $rust_definition_slot as definitionSlot, $rust_classify_fence as classifyFenceBytes, $rust_indent as indent, $rust_list_marker as listMarker, $rust_payload_end as payloadEnd, $rust_scan_reference_brackets as scanReferenceBrackets, $rust_thematic_break as thematicBreak };
+export { $rust_advance as advance, $rust_safe_prefix as safePrefix, $rust_code_span as codeSpan, $rust_definitions as definitions, $rust_definition_slot as definitionSlot, $rust_classify_fence as classifyFenceBytes, $rust_reference_gap as referenceGapBytes, $rust_indent as indent, $rust_list_marker as listMarker, $rust_payload_end as payloadEnd, $rust_scan_reference_brackets as scanReferenceBrackets, $rust_thematic_break as thematicBreak };

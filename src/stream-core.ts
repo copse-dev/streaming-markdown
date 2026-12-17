@@ -252,3 +252,16 @@ export function linkPayloadEnd(source: string, start: number, title: boolean): n
   }
   return i === start ? null : i
 }
+
+/** A title may follow one LF. A destination alone ends at the first LF or EOF. */
+export function referenceGap(source: string, start: number) {
+  let end = start
+  let line = null
+  while (end < source.length) {
+    const ch = source[end]
+    if (ch === '\n' && line === null) line = end + 1
+    else if (ch !== ' ' && ch !== '\t') break
+    end++
+  }
+  return { end, line: line ?? (end === source.length ? end : null) }
+}
