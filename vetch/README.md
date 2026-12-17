@@ -73,10 +73,17 @@ rewind. Corrections to href or title reuse the existing link if the rendered
 contents and all other attribute values match. This works without atomic
 movement. A change in host routing attributes still replaces the link.
 
-For multiple links, partial text at the edges of a formatted label, or
-reparenting without native atomic movement, the positional reconciliation
-remains. The guarantee starts at committed text and ends if the paragraph
-is deleted.
+On engines without atomic moves the adapter uses `insertBefore` on the
+same nodes. This briefly disconnects them. For a formatted label it restores
+a single range only when a moved subtree contains an original endpoint,
+both original Text nodes are connected and the move disturbed the selection.
+The other endpoint can be in a different paragraph. For a plain label the
+same Text must also lose or regain the literal brackets and surrounding
+text, so offsets are translated only for a selection inside the label.
+
+Multiple links, partial text at the edges of formatted labels, changed label
+content and multi-range selections still use positional reconciliation.
+The guarantee starts at committed text and ends if the paragraph is deleted.
 
 ### Cross-engine checks
 
@@ -108,9 +115,17 @@ Every finish also compares to static output. The 28 title correction frames
 and 16 href edits require both original endpoints on every engine.
 Appending ` \t"guide 😀 &amp; more"` one UTF-16 unit at a time temporarily
 withdraws the link at the closing quote, before a terminating newline.
-Finish resolves it again. WebKit 27.2 lacks `moveBefore` and loses selection
-when the label must change parents. The test reports this as a TODO after
-checking all frames, without selecting the new text or skipping later frames.
+Finish resolves it again. Original label nodes, backward endpoints and
+direction must survive every frame, including this transition.
+
+The harness compares child-list removal records with calls to native
+`moveBefore` and `insertBefore`. Atomic moves also emit removal records.
+In WebKit 27.2 the 44 transitions each reinsert three original siblings.
+Chromium and Firefox use 132 atomic moves and also run the same 392 frames
+with `moveBefore` disabled. The test rejects character-data writes to the
+three formatted label texts. Separate cases check forward selections,
+cross-paragraph selections, carets, plain text and zero selection writes
+for unrelated selections, empty selections and changed labels.
 
 ### Independent TypeScript comparison
 

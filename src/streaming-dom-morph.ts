@@ -46,7 +46,7 @@ function isFormingPromotion(node: Element, next: Element): boolean {
   // Same attribute count (`class` dropped entirely when nothing is left) and
   // every other attribute unchanged.
   if (node.attributes.length !== next.attributes.length + (rest ? 0 : 1)) return false
-  for (const attr of Array.from(next.attributes)) {
+  for (const attr of next.attributes) {
     if (attr.name !== 'class' && node.getAttribute(attr.name) !== attr.value) return false
   }
   return true
@@ -75,19 +75,14 @@ function canReuse(node: Node, next: Node): boolean {
           live.innerHTML === target.innerHTML))
     )
   }
-  if (node.nodeType === TEXT_NODE) return true
-  if (node.nodeType === COMMENT_NODE) return true
-  /* c8 ignore start -- unreachable: rendered-markdown subtrees contain only
-     element, text, and comment nodes; other node types never appear. */
-  return false
-  /* c8 ignore stop */
+  return node.nodeType === TEXT_NODE || node.nodeType === COMMENT_NODE
 }
 
 /**
  * A late definition turns one literal paragraph into text + link + text.
- * Resuming after finish can undo that decision. Move the label Text
- * atomically between the two shapes. Even an atomic move resets live Range
- * endpoints in Chromium and Firefox. Restore both in their original order.
+ * Resuming after finish can undo that decision. Move the original label
+ * atomically where possible. insertBefore detaches it transiently on older
+ * engines. Either operation can reset live Range endpoints.
  * Only the sanitized template supplies the new structure and attributes.
  */
 function keepLinkLabel(parent: Element, template: Element): boolean {
@@ -95,32 +90,35 @@ function keepLinkLabel(parent: Element, template: Element): boolean {
   const plain = opening ? parent : template
   const rich = opening ? template : parent
   const link = rich.firstElementChild
-  if (link?.tagName !== 'A' || link.nextElementSibling || rich.childNodes.length > 3 ||
-      !parent.moveBefore) return false
+  if (link?.tagName !== 'A' || link.nextElementSibling || rich.childNodes.length > 3) return false
+  const move = typeof parent.moveBefore === 'function' ? 'moveBefore' : 'insertBefore'
   const selection = parent.ownerDocument.getSelection()
+  // Restoring a single range would discard other ranges in Firefox.
+  if (!selection || selection.rangeCount > 1) return false
+  const { anchorNode, anchorOffset, focusNode, focusOffset } = selection
   // A formatted label can already be a run of intact siblings between
   // the literal opening and closing brackets. Align that run before the
   // ordinary morph patches the two surrounding text nodes.
-  if (plain.firstElementChild && selection) {
+  if (plain.firstElementChild) {
     if (!plain.firstChild?.nodeValue?.endsWith('[') ||
         !plain.lastChild?.nodeValue?.startsWith(']')) return false
-    const run = Array.from(plain.childNodes).slice(1, -1)
+    const run = [...plain.childNodes].slice(1, -1)
     if (run.length !== link.childNodes.length ||
         !run.every((node, i) => node.isEqualNode(link.childNodes[i]!))) return false
-    const { anchorNode, anchorOffset, focusNode, focusOffset } = selection
     // The literal paragraph has bracket text on both sides. Align the
     // edges even for a standalone link or a link at a paragraph boundary.
     if (!link.previousSibling) opening ? parent.firstChild!.remove() : parent.prepend('')
     if (!link.nextSibling) opening ? parent.lastChild!.remove() : parent.append('')
-    if (opening) {
-      const target = parent.insertBefore(link.cloneNode(false) as Element, run[0]!)
-      for (const node of run) target.moveBefore(node, null)
-    } else {
-      while (link.firstChild) parent.moveBefore(link.firstChild, link)
-      link.remove()
-    }
+    const moving = opening ? run : [...link.childNodes]
+    const target = opening ? parent.insertBefore(link.cloneNode(false) as Element, run[0]!) : parent
+    for (const node of moving) target[move](node, opening ? null : link)
+    if (!opening) link.remove()
+    // Only repair a disturbed endpoint from this exact run. The other end
+    // may be in an untouched sibling, including a different paragraph.
     if (anchorNode?.nodeType === TEXT_NODE && focusNode?.nodeType === TEXT_NODE &&
-        parent.contains(anchorNode) && parent.contains(focusNode)) {
+        (anchorNode !== selection.anchorNode || focusNode !== selection.focusNode) &&
+        anchorNode.isConnected && focusNode.isConnected &&
+        moving.some(node => node.contains(anchorNode) || node.contains(focusNode))) {
       selection.setBaseAndExtent(anchorNode, anchorOffset, focusNode, focusOffset)
     }
     // Continue the positional morph. The children are now aligned.
@@ -135,19 +133,19 @@ function keepLinkLabel(parent: Element, template: Element): boolean {
   const start = prefix.length + 1
   const delta = opening ? -start : start
   const text = opening ? literal : label
-  const selected = selection?.anchorNode === text && selection.focusNode === text
+  const selected = anchorNode === text
   // Never move an endpoint away from a different word or across nodes.
-  if (!selected && (selection?.anchorNode === text || selection?.focusNode === text)) return false
-  const anchor = selected ? selection.anchorOffset + delta : 0
-  const focus = selected ? selection.focusOffset + delta : 0
-  if (opening && (Math.min(anchor, focus) < 0 || Math.max(anchor, focus) > label.length)) return false
+  if (selected !== (focusNode === text)) return false
+  const anchor = anchorOffset + delta
+  const focus = focusOffset + delta
+  if (selected && opening && (Math.min(anchor, focus) < 0 || Math.max(anchor, focus) > label.length)) return false
   if (opening) {
     label.remove()
-    parent.append(...Array.from(template.childNodes))
-    link.moveBefore(text, null)
+    parent.append(...template.childNodes)
+    link[move](text, null)
     text.data = label.data
   } else {
-    parent.moveBefore(text, null)
+    parent[move](text, null)
     while (parent.firstChild !== text) parent.firstChild!.remove()
     text.data = literal.data
   }
@@ -165,10 +163,9 @@ function keepLinkLabel(parent: Element, template: Element): boolean {
 function morphChildren(parent: Node, template: Node, offset = 0, trimTrailing = true): void {
   if (!offset && trimTrailing && (parent as Element).tagName === 'P' &&
       keepLinkLabel(parent as Element, template as Element)) return
-  const nextChildren = Array.from(template.childNodes)
+  const nextChildren = [...template.childNodes]
   for (let i = 0; i < nextChildren.length; i++) {
-    const next = nextChildren[i]
-    if (!next) continue
+    const next = nextChildren[i]!
     const current = parent.childNodes[offset + i]
     if (!current) {
       parent.appendChild(next)
@@ -179,10 +176,9 @@ function morphChildren(parent: Node, template: Node, offset = 0, trimTrailing = 
         // A no-op unless canReuse accepted a forming promotion or a link edit.
         syncAttributes(current as Element, next as Element)
         morphChildren(current, next)
-      } else if (current.nodeType === TEXT_NODE || current.nodeType === COMMENT_NODE) {
-        if ((current as CharacterData).data !== (next as CharacterData).data) {
-          ;(current as CharacterData).data = (next as CharacterData).data
-        }
+      } else if ((current as CharacterData).data !== (next as CharacterData).data) {
+        // canReuse accepts only Text and Comment besides elements.
+        ;(current as CharacterData).data = (next as CharacterData).data
       }
     } else {
       // A reused slot must be replaced in place; a fresh append (no current)
@@ -225,9 +221,12 @@ export function morphInnerHtmlFrom(
   container: HTMLElement,
   startIndex: number,
   html: SanitizedHtml | '',
+  trim = true,
 ): number {
   if (html === '') {
-    while (container.childNodes.length > startIndex) container.lastChild?.remove()
+    if (trim) {
+      while (container.childNodes.length > startIndex) container.lastChild?.remove()
+    }
     return 0
   }
   // Shallow-clone the container so `html` parses in an identical context to
@@ -237,7 +236,7 @@ export function morphInnerHtmlFrom(
   const template = container.cloneNode(false) as HTMLElement
   setPresanitizedHtml(template, html)
   const count = template.childNodes.length
-  morphChildren(container, template, startIndex)
+  morphChildren(container, template, startIndex, trim)
   return count
 }
 
@@ -256,12 +255,7 @@ export function morphInnerHtmlRangeFrom(
   startIndex: number,
   html: SanitizedHtml | '',
 ): number {
-  if (html === '') return 0
-  const template = container.cloneNode(false) as HTMLElement
-  setPresanitizedHtml(template, html)
-  const count = template.childNodes.length
-  morphChildren(container, template, startIndex, false)
-  return count
+  return morphInnerHtmlFrom(container, startIndex, html, false)
 }
 
 /**
