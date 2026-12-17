@@ -4,7 +4,7 @@ import type { BlockToken } from './block-tokenizer.ts'
 import { canExtendAcrossBlank, endsWithBlankLine } from './boundary-input.ts'
 import type { DefinitionIndex, DefinitionState } from './definition-index.ts'
 
-import { classifyFenceBytes, advance, codeSpan, definitions, definitionSlot, indent, listMarker, payloadEnd, referenceGapBytes, safePrefix, scanReferenceBrackets, thematicBreak } from './generated/core.mjs'
+import { classifyFenceBytes, advance, codeSpan, definitions, definitionSlot, indent, labelStep, listMarker, payloadEnd, referenceGapBytes, safePrefix, scanReferenceBrackets, thematicBreak } from './generated/core.mjs'
 
 export { footnoteEnd } from './generated/core.mjs'
 
@@ -230,4 +230,21 @@ export function referenceGap(source: string, start: number) {
     const { width, line, more } = referenceGapBytes(linkWindow(source, start, size), start + size >= source.length)
     if (!more) return { end: start + width, line: line || start === source.length ? start + line : null }
   }
+}
+
+// Rust recognizes ECMAScript whitespace and decides when to insert a
+// separator. Copy whole non-space runs so paired and lone surrogates
+// survive without allocating a separate string for every code unit.
+export function collapseLabel(label: string): string {
+  let key = ''
+  let state = 0
+  let start = 0
+  for (let i = 0; i < label.length; i++) {
+    state = labelStep(state, label.charCodeAt(i))
+    if (state < 2) {
+      if (start < i) key += label.slice(start, i)
+      start = i + 1
+    } else if (state === 3) key += ' '
+  }
+  return key + label.slice(start)
 }

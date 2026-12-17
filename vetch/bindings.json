@@ -7,6 +7,7 @@
     "code_span": "codeSpan",
     "footnote_end": "footnoteEnd",
     "indent": "indent",
+    "label_step": "labelStep",
     "list_marker": "listMarker",
     "definitions": "definitions",
     "definition_slot": "definitionSlot",

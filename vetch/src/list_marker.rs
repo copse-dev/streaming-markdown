@@ -28,9 +28,9 @@ pub fn list_marker(prefix: &[u8]) -> ListMarker {
     if (i as usize) < len {
         let byte = prefix[i as usize];
         let allowed = if digits != 0 {
-            byte == b'.' || byte == b')'
+            matches!(byte, b'.' | b')')
         } else {
-            byte == b'-' || byte == b'*' || byte == b'+'
+            matches!(byte, b'-' | b'*' | b'+')
         };
         if allowed {
             i += 1;

@@ -1,4 +1,4 @@
-import Scanner
+import Core
 import Brackets
 
 -- Relate Aeneas's extracted loop to the exact printer-checked function.

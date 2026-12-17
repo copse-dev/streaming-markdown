@@ -197,15 +197,15 @@ function $rust_definition_slot(index, label, commit) {
 
 function $rust_classify_fence(line) {
   $bytes(line);
-  let v0, invalid, i, v16, start, marker, v29, v30, v31, v32, v33, v34, v35, v36, v37, v38, v39, width, v41, v42, v43, v44, v45, closing, newline, v48, v49, v50, v51, v52, b, v54, v55, v56, v57, v58, v59, v60, v61, v62, v63, v64, v65, v66, v67, v68, v69, v70, v72, v74, v76, v78, v80, v82;
+  let v0, invalid, i, v16, start, marker, v25, v32, width, closing, newline, b, v64, v74, v76, v78, v80;
   invalid = { start: 0, width: 0, closing: false };
   i = 0;
   $loop0: while (i < line.length) {
     if (!($lt(i, 3))) {
       break $loop0;
     }
-    v72 = $index(line, i);
-    if (!((v72) === 32)) {
+    v74 = $index(line, i);
+    if (!((v74) === 32)) {
       break $loop0;
     }
     i = ($add(i, 1));
@@ -215,133 +215,26 @@ function $rust_classify_fence(line) {
     v0 = invalid;
   } else {
     start = i;
-    v82 = $index(line, i);
-    marker = v82;
-    if (marker !== 96) {
-      if (marker !== 126) {
-        v0 = invalid;
-      } else {
-        $loop0: while (true) {
-          v31 = i;
-          v30 = v31;
-          v33 = line;
-          v32 = v33.length;
-          v29 = v30 < v32;
-          if (v29) {
-            v37 = i;
-            v36 = v37;
-            v74 = $index(line, v36);
-            v35 = v74;
-            v38 = marker;
-            v34 = v35 === v38;
-            if (v34) {
-              v39 = $add(i, 1);
-              i = v39;
-              continue $loop0;
-            } else {
-              break $loop0;
-            }
-          } else {
-            break $loop0;
-          }
-        }
-        v41 = i;
-        v42 = start;
-        v43 = $sub(v41, v42);
-        width = v43;
-        v45 = width;
-        v44 = $lt(v45, 3);
-        if (v44) {
-          v0 = invalid;
-        } else {
-          closing = true;
-          newline = false;
-          $loop0: while (true) {
-            v50 = i;
-            v49 = v50;
-            v52 = line;
-            v51 = v52.length;
-            v48 = v49 < v51;
-            if (!(v48)) {
-              v68 = start;
-              v69 = width;
-              v70 = closing;
-              return { start: v68, width: v69, closing: v70 };
-            }
-            v55 = i;
-            v54 = v55;
-            v76 = $index(line, v54);
-            b = v76;
-            v57 = b;
-            v56 = v57 === 10;
-            if (v56) {
-              newline = true;
-              v67 = $add(i, 1);
-              i = v67;
-              continue $loop0;
-            } else {
-              v59 = b;
-              v58 = v59 !== 32;
-              if (v58) {
-                v61 = b;
-                v60 = v61 !== 9;
-                if (v60) {
-                  v62 = newline;
-                  if (v62) {
-                    break $loop0;
-                  } else {
-                    v64 = b;
-                    v63 = v64 === 96;
-                    if (v63) {
-                      v66 = marker;
-                      v65 = v66 === 96;
-                      if (v65) {
-                        break $loop0;
-                      } else {
-                        closing = false;
-                        v67 = $add(i, 1);
-                        i = v67;
-                        continue $loop0;
-                      }
-                    } else {
-                      closing = false;
-                      v67 = $add(i, 1);
-                      i = v67;
-                      continue $loop0;
-                    }
-                  }
-                } else {
-                  v67 = $add(i, 1);
-                  i = v67;
-                  continue $loop0;
-                }
-              } else {
-                v67 = $add(i, 1);
-                i = v67;
-                continue $loop0;
-              }
-            }
-          }
-          v0 = invalid;
-        }
+    v80 = $index(line, i);
+    marker = v80;
+    switch (marker) {
+      case 96:
+      case 126: {
+        v25 = true;
+        break;
       }
-    } else {
+      default: {
+        v25 = false;
+        break;
+      }
+    }
+    if (v25) {
       $loop0: while (true) {
-        v31 = i;
-        v30 = v31;
-        v33 = line;
-        v32 = v33.length;
-        v29 = v30 < v32;
-        if (v29) {
-          v37 = i;
-          v36 = v37;
-          v78 = $index(line, v36);
-          v35 = v78;
-          v38 = marker;
-          v34 = v35 === v38;
-          if (v34) {
-            v39 = $add(i, 1);
-            i = v39;
+        if (i < (line.length)) {
+          v76 = $index(line, i);
+          v32 = v76;
+          if (v32 === marker) {
+            i = ($add(i, 1));
             continue $loop0;
           } else {
             break $loop0;
@@ -350,85 +243,65 @@ function $rust_classify_fence(line) {
           break $loop0;
         }
       }
-      v41 = i;
-      v42 = start;
-      v43 = $sub(v41, v42);
-      width = v43;
-      v45 = width;
-      v44 = $lt(v45, 3);
-      if (v44) {
+      width = ($sub(i, start));
+      if ($lt(width, 3)) {
         v0 = invalid;
       } else {
         closing = true;
         newline = false;
         $loop0: while (true) {
-          v50 = i;
-          v49 = v50;
-          v52 = line;
-          v51 = v52.length;
-          v48 = v49 < v51;
-          if (!(v48)) {
-            v68 = start;
-            v69 = width;
-            v70 = closing;
-            return { start: v68, width: v69, closing: v70 };
-          }
-          v55 = i;
-          v54 = v55;
-          v80 = $index(line, v54);
-          b = v80;
-          v57 = b;
-          v56 = v57 === 10;
-          if (v56) {
-            newline = true;
-            v67 = $add(i, 1);
-            i = v67;
-            continue $loop0;
-          } else {
-            v59 = b;
-            v58 = v59 !== 32;
-            if (v58) {
-              v61 = b;
-              v60 = v61 !== 9;
-              if (v60) {
-                v62 = newline;
-                if (v62) {
-                  break $loop0;
-                } else {
-                  v64 = b;
-                  v63 = v64 === 96;
-                  if (v63) {
-                    v66 = marker;
-                    v65 = v66 === 96;
-                    if (v65) {
-                      break $loop0;
+          if (i < (line.length)) {
+            v78 = $index(line, i);
+            b = v78;
+            if (b === 10) {
+              newline = true;
+              v64 = $add(i, 1);
+              i = v64;
+              continue $loop0;
+            } else {
+              if (b !== 32) {
+                if (b !== 9) {
+                  if (newline) {
+                    break $loop0;
+                  } else {
+                    if (b === 96) {
+                      if (marker === 96) {
+                        break $loop0;
+                      } else {
+                        closing = false;
+                        v64 = $add(i, 1);
+                        i = v64;
+                        continue $loop0;
+                      }
                     } else {
                       closing = false;
-                      v67 = $add(i, 1);
-                      i = v67;
+                      v64 = $add(i, 1);
+                      i = v64;
                       continue $loop0;
                     }
-                  } else {
-                    closing = false;
-                    v67 = $add(i, 1);
-                    i = v67;
-                    continue $loop0;
                   }
+                } else {
+                  v64 = $add(i, 1);
+                  i = v64;
+                  continue $loop0;
                 }
               } else {
-                v67 = $add(i, 1);
-                i = v67;
+                v64 = $add(i, 1);
+                i = v64;
                 continue $loop0;
               }
-            } else {
-              v67 = $add(i, 1);
-              i = v67;
-              continue $loop0;
             }
+          } else {
+            break $loop0;
           }
+        }
+        if (!(i < (line.length))) {
+          return { start: start, width: width, closing: closing };
         }
         v0 = invalid;
       }
+    } else {
+      v0 = invalid;
     }
   }
   return v0;
@@ -528,7 +401,7 @@ function $rust_indent(chunk, col, strip) {
 
 function $rust_list_marker(prefix) {
   $bytes(prefix);
-  let v0, i, len, number, digits, byte, v31, end, delimiter, v47, allowed, v75, v76, v81, v83, v85, v87, v89;
+  let v0, i, len, number, digits, byte, v31, end, delimiter, v47, allowed, v67, v68, v73, v75, v77, v79, v81;
   i = 0;
   len = prefix.length;
   $loop0: while (true) {
@@ -536,8 +409,8 @@ function $rust_list_marker(prefix) {
       if (!(i < len)) {
         break $loop0;
       }
-      v81 = $index(prefix, i);
-      if (!((v81) === 32)) {
+      v73 = $index(prefix, i);
+      if (!((v73) === 32)) {
         break $loop0;
       }
       i = ($add(i, 1));
@@ -553,8 +426,8 @@ function $rust_list_marker(prefix) {
       if (!($lt(digits, 9))) {
         break $loop0;
       }
-      v83 = $index(prefix, i);
-      byte = v83;
+      v75 = $index(prefix, i);
+      byte = v75;
       if ((byte < 48)) {
         break $loop0;
       }
@@ -573,52 +446,115 @@ function $rust_list_marker(prefix) {
   end = 0;
   delimiter = 0;
   if (i < len) {
-    v89 = $index(prefix, i);
-    v47 = v89;
+    v81 = $index(prefix, i);
+    v47 = v81;
     if (digits !== 0) {
-      if (v47 === 46) {
-        allowed = true;
-      } else {
-        allowed = v47 === 41;
+      switch (v47) {
+        case 46:
+        case 41: {
+          allowed = true;
+          break;
+        }
+        default: {
+          allowed = false;
+          break;
+        }
       }
     } else {
-      if (v47 === 45) {
-        allowed = true;
-      } else {
-        if (v47 === 42) {
+      switch (v47) {
+        case 45:
+        case 42:
+        case 43: {
           allowed = true;
-        } else {
-          allowed = v47 === 43;
+          break;
+        }
+        default: {
+          allowed = false;
+          break;
         }
       }
     }
     if (allowed) {
       i = ($add(i, 1));
       if (i === len) {
-        v75 = i;
-        end = v75;
-        v76 = v47;
-        delimiter = v76;
+        v67 = i;
+        end = v67;
+        v68 = v47;
+        delimiter = v68;
       } else {
-        v87 = $index(prefix, i);
-        if ((v87) === 32) {
-          v75 = i;
-          end = v75;
-          v76 = v47;
-          delimiter = v76;
+        v79 = $index(prefix, i);
+        if ((v79) === 32) {
+          v67 = i;
+          end = v67;
+          v68 = v47;
+          delimiter = v68;
         } else {
-          v85 = $index(prefix, i);
-          if ((v85) === 9) {
-            v75 = i;
-            end = v75;
-            v76 = v47;
-            delimiter = v76;
+          v77 = $index(prefix, i);
+          if ((v77) === 9) {
+            v67 = i;
+            end = v67;
+            v68 = v47;
+            delimiter = v68;
           }
         }
       }
     }
   }
   return { end: end, delimiter: delimiter, number: number };
+}
+
+function $rust_label_step(state, unit) {
+  $u32(state);
+  $u32(unit);
+  let v0, space;
+  switch (unit) {
+    case 9:
+    case 10:
+    case 11:
+    case 12:
+    case 13:
+    case 32:
+    case 160:
+    case 5760:
+    case 8192:
+    case 8193:
+    case 8194:
+    case 8195:
+    case 8196:
+    case 8197:
+    case 8198:
+    case 8199:
+    case 8200:
+    case 8201:
+    case 8202:
+    case 8232:
+    case 8233:
+    case 8239:
+    case 8287:
+    case 12288:
+    case 65279: {
+      space = true;
+      break;
+    }
+    default: {
+      space = false;
+      break;
+    }
+  }
+  if (!(space)) {
+    if (state === 1) {
+      v0 = 3;
+    } else {
+      v0 = 2;
+    }
+    return v0;
+  }
+  if (state === 0) {
+    v0 = 0;
+  } else {
+    v0 = 1;
+  }
+  return v0;
 }
 
 function $rust_payload_end(input, title, eof) {
@@ -839,4 +775,4 @@ function $rust_thematic_break(line) {
   return false;
 }
 
-export { $rust_advance as advance, $rust_safe_prefix as safePrefix, $rust_code_span as codeSpan, $rust_definitions as definitions, $rust_definition_slot as definitionSlot, $rust_classify_fence as classifyFenceBytes, $rust_footnote_end as footnoteEnd, $rust_reference_gap as referenceGapBytes, $rust_indent as indent, $rust_list_marker as listMarker, $rust_payload_end as payloadEnd, $rust_scan_reference_brackets as scanReferenceBrackets, $rust_thematic_break as thematicBreak };
+export { $rust_advance as advance, $rust_safe_prefix as safePrefix, $rust_code_span as codeSpan, $rust_definitions as definitions, $rust_definition_slot as definitionSlot, $rust_classify_fence as classifyFenceBytes, $rust_footnote_end as footnoteEnd, $rust_reference_gap as referenceGapBytes, $rust_indent as indent, $rust_list_marker as listMarker, $rust_label_step as labelStep, $rust_payload_end as payloadEnd, $rust_scan_reference_brackets as scanReferenceBrackets, $rust_thematic_break as thematicBreak };

@@ -189,9 +189,15 @@ function exercise(api, backend, decorator) {
 function bracketCases(api, backend, enforce) {
   api.setDefaultConfig({ linkReferences: true, sanitizerBackend: backend })
   const results = []
-  for (const key of ['key', 'a'.repeat(63) + '\\]😀', 'x'.repeat(62) + '😀\\[z']) {
+  for (const [key, definition = key] of [
+    ['key'], ['a'.repeat(63) + '\\]😀'], ['x'.repeat(62) + '😀\\[z'],
+    ['Straẞe 😀', ' \tSTRASSE\u00a0 \t😀  '],
+    ['a\\] \tİ', 'A\\]\u2003i\u0307'],
+    ['ΟΣ\u202fﬃ', '\ufeffος\t FFI'],
+    ['x'.repeat(63) + '\\[y  😀', 'X'.repeat(63) + '\\[Y\u3000😀'],
+  ]) {
     const base = '# Stable\n\nBefore [**outer *inner* end** and `gu]ide`][' + key + '] after.\n\nPinned.\n\n'
-    const tail = '[' + key + ']: /guide\r\n  "chapter 😀"\r\n'
+    const tail = '[' + definition + ']: /guide\r\n  "chapter 😀"\r\n'
     const host = document.body.appendChild(document.createElement('div'))
     const renderer = new api.StreamingMarkdownRenderer(host)
     renderer.update(base)
@@ -229,6 +235,12 @@ function bracketCases(api, backend, enforce) {
     }
     step('finish', base + tail.replace('/guide', '/two'))
     if (host.querySelector('p a')?.getAttribute('href') !== '/two') throw new Error('Unresolved ' + key)
+    if (key !== definition) {
+      step('finish', base + tail + '[' + key + ']: /shadow\n')
+      if (host.querySelector('p a')?.getAttribute('href') !== '/guide') throw new Error('Shadowed first key')
+      step('finish', base + '[missing]: /other\n')
+      if (host.querySelector('p a')) throw new Error('Stale key after correction')
+    }
     step('update', base)
     step('finish')
     if (host.querySelector('p a')) throw new Error('Stale link after rewind')
@@ -245,9 +257,9 @@ function bracketCases(api, backend, enforce) {
 // inside the citing paragraph once, before any of the definitions arrive.
 function footnoteCases(api, backend, control) {
   const out = []
-  for (const footnotes of [true, false]) {
+  for (const [footnotes, key, folded] of [[true, 'a', 'A'], [false, 'a', 'A'], [true, 'Straẞe', 'STRASSE']]) {
     api.setDefaultConfig({ linkReferences: true, footnotes, mathSyntax: true, sanitizerBackend: backend })
-    const intro = '# Fixed\n\nSee **field** and *guide* here[^a] and again[^A].\n\nPinned.\n\n'
+    const intro = '# Fixed\n\nSee **field** and *guide* here[^' + key + '] and again[^' + folded + '].\n\nPinned.\n\n'
     const host = document.body.appendChild(document.createElement('div'))
     const renderer = new api.StreamingMarkdownRenderer(host)
     renderer.update(intro)
@@ -284,9 +296,9 @@ function footnoteCases(api, backend, control) {
       }
       out.push({ html: host.innerHTML, visible: host.innerText, expected, stale })
     }
-    const first = '[^a]: first 😀\r\n'
+    const first = '[^' + folded + ']: first 😀\r\n'
     for (const tail of [first + 'lazy\n\n \t\n   \tsecond\n\nStop.\n',
-      first + '\n   outside\n[^A]: duplicate\n', first + '\n    # inner\n# interrupt\n']) {
+      first + '\n   outside\n[^' + key + ']: duplicate\n', first + '\n    # inner\n# interrupt\n']) {
       for (let i = 1; i <= tail.length; i++) {
         frame('update', tail.slice(0, i))
         frame('finish')

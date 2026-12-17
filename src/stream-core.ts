@@ -293,3 +293,7 @@ export function referenceGap(source: string, start: number) {
   }
   return { end, line: line ?? (end === source.length ? end : null) }
 }
+
+export function collapseLabel(label: string): string {
+  return label.replace(/\s+/g, ' ').trim()
+}

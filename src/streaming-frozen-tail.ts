@@ -424,20 +424,19 @@ function openElementChainAtEof(rawHtml: string): string[] | null {
 }
 
 /**
- * Whether any bracketed span in `source` normalizes to one of `labels` —
- * escape-aware and normalized exactly like
- * {@link FrozenTailRenderer.accumulateLabelCandidates}, so a span the
- * candidate set could have matched is matched here too (over-approximation:
- * a code-span bracket also matches, costing only a no-op re-render).
+ * Indexing frozen spans and checking changed keys must see the same
+ * candidates. Include both the raw and backslash-stripped spelling.
+ * Stop at the first match. A bracket in code can cause a harmless extra
+ * check, but missing a candidate would leave a stale reference.
  */
-function sourceMentionsLabel(source: string, labels: Set<string>): boolean {
+function visitLabelCandidates(source: string, visit: (key: string) => boolean | void): boolean {
   if (!source.includes('[')) return false
   const spanRe = /\[((?:\\[\s\S]|[^\[\]\\])*)\]/g
   for (let m = spanRe.exec(source); m; m = spanRe.exec(source)) {
     const span = m[1] ?? ''
     if (span.trim() === '') continue
-    if (labels.has(normalizeReferenceLabel(span))) return true
-    if (span.includes('\\') && labels.has(normalizeReferenceLabel(span.replace(/\\([\s\S])/g, '$1')))) {
+    if (visit(normalizeReferenceLabel(span))) return true
+    if (span.includes('\\') && visit(normalizeReferenceLabel(span.replace(/\\([\s\S])/g, '$1')))) {
       return true
     }
   }
@@ -728,16 +727,9 @@ export class FrozenTailRenderer {
    * totals O(n) over a stream.
    */
   #accumulateLabelCandidates(source: string): void {
-    if (!source.includes('[')) return
-    const spanRe = /\[((?:\\[\s\S]|[^\[\]\\])*)\]/g
-    for (let m = spanRe.exec(source); m; m = spanRe.exec(source)) {
-      const span = m[1] ?? ''
-      if (span.trim() === '') continue
-      this.#frozenLabelCandidates.add(normalizeReferenceLabel(span))
-      if (span.includes('\\')) {
-        this.#frozenLabelCandidates.add(normalizeReferenceLabel(span.replace(/\\([\s\S])/g, '$1')))
-      }
-    }
+    visitLabelCandidates(source, key => {
+      this.#frozenLabelCandidates.add(key)
+    })
   }
 
   /**
@@ -834,7 +826,7 @@ export class FrozenTailRenderer {
     const affected: number[] = []
     for (let i = 0; i < parts.length; i++) {
       const part = parts[i]
-      if (part && sourceMentionsLabel(complete.slice(part.start, part.end), changedLabels)) {
+      if (part && visitLabelCandidates(complete.slice(part.start, part.end), key => changedLabels.has(key))) {
         affected.push(i)
       }
     }
