@@ -241,6 +241,71 @@ function bracketCases(api, backend, enforce) {
   return results
 }
 
+// A late definition can absorb previously tentative blank lines. Select
+// inside the citing paragraph once, before any of the definitions arrive.
+function footnoteCases(api, backend, control) {
+  const out = []
+  for (const footnotes of [true, false]) {
+    api.setDefaultConfig({ linkReferences: true, footnotes, mathSyntax: true, sanitizerBackend: backend })
+    const intro = '# Fixed\n\nSee **field** and *guide* here[^a] and again[^A].\n\nPinned.\n\n'
+    const host = document.body.appendChild(document.createElement('div'))
+    const renderer = new api.StreamingMarkdownRenderer(host)
+    renderer.update(intro)
+    const [para, after] = host.querySelectorAll('p')
+    const fixed = host.querySelector('h1').firstChild
+    const pinned = after.firstChild
+    const focus = para.querySelector('strong').firstChild
+    const anchor = para.querySelector('em').firstChild
+    const selection = getSelection()
+    selection.setBaseAndExtent(anchor, 4, focus, 1)
+    const nodes = [fixed, pinned, focus, anchor]
+    const observer = new MutationObserver(() => {})
+    observer.observe(host, { childList: true, characterData: true, subtree: true })
+    let source = intro
+    const frame = (method, tail) => {
+      if (tail !== undefined) source = intro + tail
+      renderer[method](tail === undefined ? undefined : source)
+      const changed = observer.takeRecords().some(r => nodes.includes(r.target) ||
+        [...r.removedNodes].some(child => nodes.some(n => child.contains(n))))
+      if (changed || !nodes.every(n => n.isConnected) || host.querySelector('p') !== para ||
+          host.querySelectorAll('p')[1] !== after || selection.anchorNode !== anchor ||
+          selection.focusNode !== focus || selection.anchorOffset !== 4 || selection.focusOffset !== 1 ||
+          selection.direction !== 'backward' || selection.toString() !== 'ield and guid') {
+        throw new Error('Changed citation selection or stable text ' + JSON.stringify([footnotes, method, source]))
+      }
+      const complete = host.querySelector('.stream-complete').innerHTML
+      const expected = method === 'finish' ? api.renderMarkdown(source) : null
+      const stale = expected !== null && complete !== expected
+      // The old scanner can retain a sealed note after its confirming
+      // line changes. Compare this one control against its fresh output.
+      if (stale && !(control && footnotes && tail === first + '\n\tcorrected\n' &&
+          complete.includes('<pre><code>corrected') && expected.includes('<p>corrected'))) {
+        throw new Error('Wrong footnote output at ' + JSON.stringify([source, footnotes, control]))
+      }
+      out.push({ html: host.innerHTML, visible: host.innerText, expected, stale })
+    }
+    const first = '[^a]: first 😀\r\n'
+    for (const tail of [first + 'lazy\n\n \t\n   \tsecond\n\nStop.\n',
+      first + '\n   outside\n[^A]: duplicate\n', first + '\n    # inner\n# interrupt\n']) {
+      for (let i = 1; i <= tail.length; i++) {
+        frame('update', tail.slice(0, i))
+        frame('finish')
+      }
+      frame('finish', first + '\n\tcorrected\n')
+      if (!control && footnotes !== Boolean(host.querySelector('section.footnotes')?.textContent.includes('corrected'))) {
+        throw new Error('Wrong continuation ownership')
+      }
+      frame('update', '')
+      frame('finish')
+      if (host.querySelector('section.footnotes')) throw new Error('Stale section after rewind')
+    }
+    observer.disconnect()
+    selection.removeAllRanges()
+    host.remove()
+  }
+  return out
+}
+
 // Independent controls use the same public entry and real native Selection.
 // Count writes so a redundant restoration of an unrelated range also fails.
 function controls(api, backend) {
@@ -320,6 +385,8 @@ const bundle = await build({
       'const exercise = ' + exercise.toString(),
       'const bracketCases = ' + bracketCases.toString(),
       'window.brackets = () => [control, ts, port].map((api, i) => bracketCases(api, dompurifyBackend, i !== 0))',
+      'const footnoteCases = ' + footnoteCases.toString(),
+      'window.notes = () => [control, ts, port].map((api, i) => footnoteCases(api, dompurifyBackend, i === 0))',
       'const controls = ' + controls.toString(),
       'window.check = () => [ts, port].map(api => controls(api, dompurifyBackend))',
       'window.run = () => [control, ts, port].map(api => exercise(api, dompurifyBackend, appLinkDecorator))',
@@ -375,6 +442,14 @@ for (const engine of [firefox, webkit, chromium]) {
       assert.deepEqual(nested, original)
       assert.deepEqual(nested, current)
       t.diagnostic(nested.length + ' nested label frames')
+      const [notes, tsNotes, emittedNotes] = await page.evaluate(() => window.notes())
+      assert.deepEqual(emittedNotes, tsNotes)
+      assert.equal(notes.length, emittedNotes.length)
+      notes.forEach((frame, i) => {
+        if (frame.stale) assert.equal(emittedNotes[i].expected, frame.expected)
+        else assert.deepEqual(emittedNotes[i], frame)
+      })
+      t.diagnostic(notes.length + ' footnote frames, stale controls ' + notes.filter(f => f.stale).length)
       const [tsChecks, portChecks] = await page.evaluate(() => window.check())
       assert.deepEqual(portChecks, tsChecks)
       t.diagnostic(JSON.stringify(portChecks))

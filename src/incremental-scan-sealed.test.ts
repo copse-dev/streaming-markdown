@@ -214,3 +214,24 @@ describe('sealed-block event stream (ADR 0004 Phase 1)', () => {
     })
   })
 })
+
+it('invalidates the confirming line when a sealed footnote regains its blank run', () => {
+  for (const gap of ['\n', ' \t\r\n\n']) {
+    const prefix = '[^a]: one\n' + gap
+    for (const continuation of ['\tmore\n', '    more\n', '\n    more\n', '']) {
+      const scanner = new IncrementalSourceScanner()
+      const original = prefix + '   outside\n'
+      assert.equal(scanner.advance(original).verifiedUpTo, prefix.length)
+      assert.equal(scanner.advance(original + 'more').reset, false)
+      const edited = prefix + continuation
+      // A preview can be requested before the next advance. It must not
+      // mutate the sealed definitions of the last live snapshot.
+      assert.deepEqual(scanner.footnoteDefs(edited), collectFootnoteDefinitions(edited))
+      assert.deepEqual(scanner.footnoteDefs(original), collectFootnoteDefinitions(original))
+      const result = scanner.advance(edited)
+      assert.equal(result.reset, true)
+      assert.deepEqual(result.tokens, tokenizeBlocks(edited))
+      assert.deepEqual(scanner.footnoteDefs(edited), collectFootnoteDefinitions(edited))
+    }
+  }
+})

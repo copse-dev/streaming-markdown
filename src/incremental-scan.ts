@@ -109,7 +109,8 @@ export class IncrementalSourceScanner {
   #safeTokenCount = 0
   /** Source offset of the safe boundary; scans resume here. */
   #safeOffset = 0
-  /** The exact source bytes of `[0, safeOffset)` — the rewrite guard. */
+  /** Rewrites must preserve the sealed prefix and any confirming line. */
+  #guardEnd = 0
   #safePrefix = ''
   /** Nearest non-blank kind before the safe boundary (boundary-rule input). */
   #lastNonBlankKind: BlockToken['kind'] | null = null
@@ -150,6 +151,7 @@ export class IncrementalSourceScanner {
     this.#tokens = []
     this.#safeTokenCount = 0
     this.#safeOffset = 0
+    this.#guardEnd = 0
     this.#safePrefix = ''
     this.#lastNonBlankKind = null
     this.#definitions = createDefinitions()
@@ -174,10 +176,10 @@ export class IncrementalSourceScanner {
   advance(source: string): ScanAdvance {
     let reset = false
     this.prefixChecks++
-    // `safeOffset` === `safePrefix.length` by invariant — counting via the int
+    // `guardEnd` === `safePrefix.length` by invariant — counting via the int
     // field, because reading `.length` off the sliced string here measured a
     // 55% Chromium slowdown (it knocks `startsWith` off its fast path).
-    this.prefixBytesCompared += this.#safeOffset
+    this.prefixBytesCompared += this.#guardEnd
     if (!source.startsWith(this.#safePrefix)) {
       this.#resetCache()
       reset = true
@@ -241,7 +243,17 @@ export class IncrementalSourceScanner {
     // NOTE: a `safePrefix += delta` rope here measured ~2× WORSE at 400 kB —
     // `startsWith` flattens the rope (an O(prefix) copy + allocation per
     // update), while V8's `slice` is an O(1) SlicedString view. Keep the slice.
-    this.#safePrefix = source.slice(0, this.#safeOffset)
+    if (sealed.length) {
+      // The line proving that a footnote ended can itself be edited into
+      // a continuation. Guard that line too, but leave it in the forming
+      // suffix. Keep this witness across updates with no newly sealed tokens.
+      let i = sealed.length - 1
+      while (sealed[i]?.kind === 'blank') i--
+      this.#guardEnd = sealed[i]?.kind === 'footnote_def'
+        ? source.indexOf('\n', this.#safeOffset) + 1 || source.length
+        : this.#safeOffset
+      this.#safePrefix = source.slice(0, this.#guardEnd)
+    }
     this.#tokens = tokens
     this.#lastSource = source
     return {
@@ -267,7 +279,7 @@ export class IncrementalSourceScanner {
       return index.view(collect(source, this.#tokens.slice(this.#safeTokenCount)))
     }
     this.prefixChecks++
-    this.prefixBytesCompared += this.#safeOffset
+    this.prefixBytesCompared += this.#guardEnd
     if (!source.startsWith(this.#safePrefix)) return collect(source)
     return index.view(collect(source.slice(this.#safeOffset)))
   }
