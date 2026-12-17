@@ -102,17 +102,15 @@ export function readIndent(text: string, i = 0, col = 0, strip = false) {
   return { i, col }
 }
 
-/** One byte per UTF-16 unit, shared only within this pass. Clamping keeps
- * U+0160 and unpaired surrogates with low byte 0x60 distinct from ASCII.
- * Slice the original text. No decoded or normalized copy reaches the host. */
+// Pending holds reuse this scanner as they compute the code mask. Its
+// byte view must survive calls into any other inline scanner. Only an
+// ASCII backtick matters, so the link projection preserves every offset.
 export function createCodeSpanScanner(text: string) {
   let bytes: Uint8Array | undefined
   return (from: number): CodeSpanBoundary | null => {
     if (!bytes) {
       if (!text.includes('`')) return null
-      const units = new Uint8ClampedArray(text.length)
-      for (let i = 0; i < text.length; i++) units[i] = text.charCodeAt(i)
-      bytes = new Uint8Array(units.buffer)
+      bytes = linkWindow(text, 0, text.length, false)
     }
     const { open, width: runLen, close } = codeSpan(bytes, from)
     if (!runLen) return null
@@ -208,9 +206,9 @@ export function classifyFence(line: string): { start: number; width: number; clo
 
 // Share the short, callback-free projection across link scanners. Preserve
 // UTF-16 offsets and keep non-ASCII units distinct from ASCII delimiters.
-function linkWindow(source: string, start: number, size: number): Uint8Array {
+function linkWindow(source: string, start: number, size: number, shared = true): Uint8Array {
   const n = Math.min(size, source.length - start)
-  const bytes = n <= referenceBytes.length ? referenceBytes.subarray(0, n) : new Uint8Array(n)
+  const bytes = shared && n <= referenceBytes.length ? referenceBytes.subarray(0, n) : new Uint8Array(n)
   for (let i = 0; i < n; i++) {
     const c = source.charCodeAt(start + i)
     bytes[i] = c === 0x2028 || c === 0x2029 ? 13 : Math.min(c, 255)

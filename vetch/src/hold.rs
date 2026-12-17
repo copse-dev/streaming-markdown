@@ -10,7 +10,7 @@ pub struct Hold {
 /// Resolve a candidate located by reverse literal search. The run length
 /// counts contiguous backslashes immediately before the opening bracket.
 pub fn hold_open(masked: bool, slashes: u32) -> bool {
-    !masked && slashes % 2 == 0
+    !masked && (slashes & 1) == 0
 }
 
 /// Once the last eligible opener is known, the suffix can only release it.

@@ -55,3 +55,17 @@ test('emitted scanner validates the byte view and unsigned start', () => {
   for (const from of [-1, 0.5, 2 ** 32]) assert.throws(() => codeSpan(Uint8Array.of(96), from))
   assert.deepEqual(codeSpan(Uint8Array.of(96), 0xffffffff), { open: 0, width: 0, close: 0 })
 })
+
+test('code masks keep private bytes across interleaved inline scans', async () => {
+  const { bracketEnd } = await import('./target/package/dist/stream-core.js')
+  for (const size of [32, 383, 384, 385]) {
+    const text = '[^a]\x60\u2028\ud860\x60'.padEnd(size - 3, 'x') + '\x60z\x60'
+    const scan = createCodeSpanScanner(text)
+    assert.deepEqual(scan(0), original.nextCodeSpan(text, 0))
+    // Both a second code mask and a link window run before the next query.
+    assert.equal(createCodeSpanScanner('x'.repeat(size - 1) + '\x60')(0).type, 'unclosed')
+    assert.equal(bracketEnd('[^label]' + 'x'.repeat(size), 1), 8)
+    assert.deepEqual(scan(0), original.nextCodeSpan(text, 0))
+    assert.deepEqual(scan(8), original.nextCodeSpan(text, 8))
+  }
+})

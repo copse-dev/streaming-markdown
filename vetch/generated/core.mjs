@@ -376,7 +376,7 @@ function $rust_hold_open(masked, slashes) {
   $u32(slashes);
   let v0;
   if (!(masked)) {
-    return ($u32_rem(slashes, 2)) === 0;
+    return (((slashes & 1) >>> 0)) === 0;
   }
   return false;
 }
