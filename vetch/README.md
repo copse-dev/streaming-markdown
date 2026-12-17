@@ -211,6 +211,25 @@ from 92 to 90 in a disposable copy. The mutated JS closes at offset two
 on bytes `[92, 93]` at depth one with no pending escape. The original
 stays open, and the mutated function fails the kernel's text equality.
 
+### Connection to extracted Rust
+
+With the pinned tools above, Aeneas nightly-2026.12.06-7d2dc39 and its
+Lean backend dependencies built under `$AENEAS_BUNDLE/backends/lean/.lake`,
+run `bash vetch/check-brackets-rust.sh`. The script checks the full generated
+package, then gives one focused Charon LLBC file to both Aeneas and Vetch.
+It compares the emitted bracket function byte for byte with the package
+and checks `LabelBridge.extracted_agrees` against the extracted Rust model.
+
+On every byte slice of length at most `u32::MAX`, every initial u32 depth
+and either escape flag, both models agree on the end, depth and escape
+flag or checked overflow. The proof distinguishes overflow from other
+errors and divergence. Both theorems use only `propext`, `Classical.choice`
+and `Quot.sound`. Charon and Aeneas extraction, JS execution and scalar
+helpers, byte projection, chunk assembly, footnotes and rendering remain
+outside the proof. Full-crate Aeneas extraction encounters
+`Early returns inside of loops are not supported yet` in `classify_fence`.
+This check uses only a successful extraction rooted at the bracket scanner.
+
 ## State and limits
 
 * Each DOM renderer retains its previous line-split input. The string path
