@@ -1,7 +1,7 @@
 import { decodeHtmlEntities } from './entity-decoder.ts'
 import { canonicalizeEscapedPunctuation } from './backslash-escapes.ts'
 import { activeConfig } from './config.ts'
-import { bracketEnd, hasUnescapedBrackets, linkPayloadEnd, referenceGap } from './stream-core.ts'
+import { bracketEnd, collapseLabel, hasUnescapedBrackets, linkPayloadEnd, referenceGap } from './stream-core.ts'
 
 /**
  * Whether link reference definitions are active for the current render (default
@@ -31,7 +31,7 @@ export type LinkReferenceMap = ReadonlyMap<string, LinkReference>
  * so `[ẞ]` matches a `[SS]` definition (spec 540).
  */
 export function normalizeReferenceLabel(label: string): string {
-  return label.replace(/\s+/g, ' ').trim().toLowerCase().toUpperCase()
+  return collapseLabel(label).toLowerCase().toUpperCase()
 }
 
 /**

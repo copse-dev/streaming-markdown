@@ -87,3 +87,65 @@ test('balanced label boundaries match the original at every escape and window se
   check('['.repeat(65536) + ']'.repeat(65537))
   t.diagnostic(count + ' balanced-label comparisons per build and 33 opaque inline cases')
 })
+
+test('normalization matches ECMAScript whitespace for every UTF-16 unit', async t => {
+  const ref = name => import(pathToFileURL(resolve(process.env.VETCH_REFERENCE_DIST || 'dist', name + '.js')))
+  const original = await ref('link-references')
+  const notes = await ref('footnotes')
+  const emittedNotes = await import('./target/package/dist/footnotes.js')
+  const { labelStep } = await import('./target/package/dist/generated/core.mjs')
+  for (let unit = 0; unit <= 0xffff; unit++) {
+    const ch = String.fromCharCode(unit)
+    const space = /\s/.test(ch)
+    for (const state of [0, 1, 2, 3]) {
+      assert.equal(labelStep(state, unit), space ? (state === 0 ? 0 : 1) : (state === 1 ? 3 : 2))
+    }
+    const label = ch + 'a' + ch + ch + 'b' + ch
+    assert.equal(port.normalizeReferenceLabel(label), original.normalizeReferenceLabel(label))
+  }
+  assert.throws(() => labelStep(-1, 32), RangeError)
+  assert.throws(() => labelStep(0, NaN), RangeError)
+  for (const key of ['Straẞe', 'ΟΣ\u202fﬃ', 'a\\]\u2003İ', 'a\uE05D b', 'foo\\!', 'bar\\\x60',
+    'a\u0085B', 'a\u200bB', 'e\u0301', 'é', '\ud800', '\udfff', '😀', '\\ud800',
+    'a'.repeat(65535) + '\ud801\udc00\r\n \uFEFFB']) {
+    assert.equal(port.normalizeReferenceLabel(key), original.normalizeReferenceLabel(key))
+    assert.equal(emittedNotes.normalizeFootnoteLabel(key), notes.normalizeFootnoteLabel(key))
+  }
+  t.diagnostic('262144 whitespace transitions across all UTF-16 units')
+})
+
+test('normalized keys keep first winners on split, correction, preview and rewind', async t => {
+  const ref = name => import(pathToFileURL(resolve(process.env.VETCH_REFERENCE_DIST || 'dist', name + '.js')))
+  const { collectFootnoteDefinitions, collectLinkReferenceDefinitions } = await ref('block-tokenizer')
+  const { IncrementalSourceScanner } = await import('./target/package/dist/incremental-scan.js')
+  let frames = 0
+  for (const [first, second] of [
+    ['Straẞe', 'STRASSE'], ['ΟΣ', 'ος'], ['a\\!', 'A\\!'], ['ﬃ', 'FFI'],
+    ['a\\] 😀', 'A\\]\u00a0\t😀'], ['é', 'e\u0301'], ['\ud801\udc28', '\ud801\udc00'],
+    ['\ud800', '\ufffd'], ['a\u0085b', 'A B'], ['a\uFEFF b', 'A\tB'],
+  ]) {
+    for (const sigil of ['', '^']) {
+      if (sigil && /[\s\]]/.test(first + second)) continue
+      const scanner = new IncrementalSourceScanner()
+      const start = 'Pinned.\n\n[' + sigil + first + ']: /one\n\nNext.\n\n'
+      const full = start + '[' + sigil + second + ']: /two\r\n'
+      function check(source) {
+        const refs = collectLinkReferenceDefinitions(source)
+        const notes = collectFootnoteDefinitions(source)
+        assert.deepEqual(scanner.linkRefs(source), refs)
+        assert.deepEqual(scanner.footnoteDefs(source), notes)
+        scanner.advance(source)
+        assert.deepEqual(scanner.linkRefs(source), refs)
+        assert.deepEqual(scanner.footnoteDefs(source), notes)
+        frames++
+      }
+      for (let i = 0; i <= full.length; i++) check(full.slice(0, i))
+      check(full.replace('/one', '/changed'))
+      check(full.slice(start.length))
+      check(start)
+      check('')
+      check(full)
+    }
+  }
+  t.diagnostic(frames + ' normalized definition frames')
+})

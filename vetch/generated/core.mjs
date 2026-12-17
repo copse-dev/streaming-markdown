@@ -503,6 +503,60 @@ function $rust_list_marker(prefix) {
   return { end: end, delimiter: delimiter, number: number };
 }
 
+function $rust_label_step(state, unit) {
+  $u32(state);
+  $u32(unit);
+  let v0, space;
+  switch (unit) {
+    case 9:
+    case 10:
+    case 11:
+    case 12:
+    case 13:
+    case 32:
+    case 160:
+    case 5760:
+    case 8192:
+    case 8193:
+    case 8194:
+    case 8195:
+    case 8196:
+    case 8197:
+    case 8198:
+    case 8199:
+    case 8200:
+    case 8201:
+    case 8202:
+    case 8232:
+    case 8233:
+    case 8239:
+    case 8287:
+    case 12288:
+    case 65279: {
+      space = true;
+      break;
+    }
+    default: {
+      space = false;
+      break;
+    }
+  }
+  if (!(space)) {
+    if (state === 1) {
+      v0 = 3;
+    } else {
+      v0 = 2;
+    }
+    return v0;
+  }
+  if (state === 0) {
+    v0 = 0;
+  } else {
+    v0 = 1;
+  }
+  return v0;
+}
+
 function $rust_payload_end(input, title, eof) {
   $bytes(input);
   $bool(title);
@@ -721,4 +775,4 @@ function $rust_thematic_break(line) {
   return false;
 }
 
-export { $rust_advance as advance, $rust_safe_prefix as safePrefix, $rust_code_span as codeSpan, $rust_definitions as definitions, $rust_definition_slot as definitionSlot, $rust_classify_fence as classifyFenceBytes, $rust_footnote_end as footnoteEnd, $rust_reference_gap as referenceGapBytes, $rust_indent as indent, $rust_list_marker as listMarker, $rust_payload_end as payloadEnd, $rust_scan_reference_brackets as scanReferenceBrackets, $rust_thematic_break as thematicBreak };
+export { $rust_advance as advance, $rust_safe_prefix as safePrefix, $rust_code_span as codeSpan, $rust_definitions as definitions, $rust_definition_slot as definitionSlot, $rust_classify_fence as classifyFenceBytes, $rust_footnote_end as footnoteEnd, $rust_reference_gap as referenceGapBytes, $rust_indent as indent, $rust_list_marker as listMarker, $rust_label_step as labelStep, $rust_payload_end as payloadEnd, $rust_scan_reference_brackets as scanReferenceBrackets, $rust_thematic_break as thematicBreak };

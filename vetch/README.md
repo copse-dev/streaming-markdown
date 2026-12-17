@@ -49,6 +49,11 @@ events, checks native Rust against the original first token, and runs the
 staged module at every event boundary. The held-out tests separately split
 the original strings, including CRLF, surrogate pairs and indentation.
 
+With the same independent build, `node vetch/check-normalization.mjs`
+compares native Rust, the staged JS module and the shipping keys. The two
+Rust paths take raw UTF-16 units. The corpus includes every unit, lone
+surrogates, split pairs, escaped punctuation and case expansions.
+
 For a standalone opt-in build, run `npm run build:vetch`. It recreates
 `vetch/target/package` from source. For a local consumer test, run
 `(cd vetch/target/package && npm pack --pack-destination ..)`. The private
@@ -293,6 +298,13 @@ theorem depends on them. Elaboration alone establishes no parser equivalence.
   The first sealed definition gets a one-based insertion handle. A duplicate
   returns zero. Checked addition precedes insertion. Actual capacity also
   depends on JS string, Map, array and memory limits.
+* Rust classifies the 25 ECMAScript whitespace and line terminator units.
+  The state starts at zero, holds an internal gap at one, copies at two
+  and inserts a space before copying at three. A trailing gap never emits.
+  The host slices the original runs and applies the shipping whole-string
+  lower-then-upper case conversion. It still handles escaped punctuation
+  and entity callbacks before key normalization. No Unicode normalization
+  form or locale conversion is added.
 * The host uses JSON string quoting for every normalized label. This keeps
   lone surrogates, literal escapes and the replacement character distinct
   at Vetch's checked `&str` boundary, which uses `String.prototype.isWellFormed`.
@@ -352,7 +364,7 @@ theorem depends on them. Elaboration alone establishes no parser equivalence.
 | Risk | State still in TypeScript | Failure to guard against |
 | --- | --- | --- |
 | High | Snapshot invalidation, sealing events and active-tail restart | A correction reopens a committed definition or leaves stale offsets. |
-| High | Definition starts, label normalization, duplicate order and payload ownership | A late duplicate changes which reference or footnote resolves. |
+| High | Definition starts, escapes, Unicode casing, duplicate order and payload ownership | A late duplicate changes which reference or footnote resolves. |
 | High | List indentation, lazy quote continuation and paragraph interruption | A partial marker changes a preceding container or setext heading. |
 | High | Inline pending links, emphasis, strike and footnote holds | Escapes, code spans or EOF release the wrong text. |
 | Medium | Table delimiter lookahead, math and extension switches | A partial row or optional syntax changes block precedence. |
@@ -375,7 +387,9 @@ theorem depends on them. Elaboration alone establishes no parser equivalence.
 - [x] Balance nested labels and carry escape state in the emitted scanner.
 - [x] Scan reference and inline destinations and titles with the emitted parser.
 - [x] Scan reference whitespace and title rollback boundaries in Rust.
-- [ ] Move remaining definition parsing, normalization, within-suffix deduplication and payload storage.
+- [x] Collapse label whitespace and discard leading and trailing gaps in Rust.
+- [ ] Move remaining definition parsing, within-suffix deduplication and payload storage.
+      Preserve the host's Unicode casing and escape rules.
 - [ ] Port string rendering and escaping with the same conformance baselines.
 - [ ] Emit typed DOM updates. Keep DOM lifecycle, React and callback execution in host adapters.
 - [ ] Port extension decisions for tables, alerts, math, diagrams and highlighting.
