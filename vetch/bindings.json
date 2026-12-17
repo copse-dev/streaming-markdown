@@ -5,6 +5,7 @@
   "exports": {
     "advance": "advance",
     "code_span": "codeSpan",
+    "footnote_end": "footnoteEnd",
     "indent": "indent",
     "list_marker": "listMarker",
     "definitions": "definitions",

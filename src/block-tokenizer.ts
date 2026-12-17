@@ -2,7 +2,7 @@
  * Block-level markdown tokenizer (#475). Identifies block boundaries and whether
  * each block is complete, open (unfinished), or ambiguous (needs more input).
  */
-import { isThematicBreak, readListMarker } from './stream-core.ts'
+import { footnoteEnd, isThematicBreak, readListMarker } from './stream-core.ts'
 import {
   isLinkReferencesEnabled,
   isValidReferenceLabel,
@@ -215,15 +215,7 @@ function isMathBlockInterruptLine(line: string): boolean {
  * body row (rendered as a single cell, padded to the header's column count).
  */
 function endsTableBody(line: string): boolean {
-  if (line.trim() === '') return true
-  return (
-    ATX_HEADING_RE.test(line) ||
-    isThematicBreak(line) ||
-    isFenceOpen(line) ||
-    isMathBlockInterruptLine(line) ||
-    isListItemLine(line) ||
-    BLOCKQUOTE_RE.test(line)
-  )
+  return line.trim() === '' || startsInterruptingBlock(line)
 }
 
 /** Separator line still streaming (e.g. `| -` before the full `| - | - |`). */
@@ -293,41 +285,26 @@ function pushBlock(
 function tryFootnoteDefBlock(lines: ScannedLine[], i: number): number | null {
   const startLine = lines[i]
   if (!startLine || !isFootnoteDefLine(startLine.text)) return null
-  let j = i + 1
-  while (j < lines.length) {
-    const next = lines[j]
+  let accepted = i + 1
+  for (let j = accepted; j < lines.length; j++) {
+    const text = lines[j]!.text
+    // footnote.rs tags: 0 blank, 1 indented, 2 ordinary, 3 interrupt.
+    // Whitespace wins over indent. Indent shields block markers.
+    const kind = !text.trim() ? 0
+      : leadingIndentWidth(text) >= 4 ? 1
+      : isFootnoteDefLine(text) || startsInterruptingBlock(text) ? 3
+      : 2
+    const next = footnoteEnd(accepted, j, kind)
     if (!next) break
-    if (next.text.trim() === '') {
-      // A blank ends the definition unless a 4-column-indented continuation
-      // follows the blank run (multi-paragraph content).
-      let k = j + 1
-      while (k < lines.length && lines[k]?.text.trim() === '') k++
-      const after = lines[k]
-      if (after && leadingIndentWidth(after.text) >= 4) {
-        j = k + 1
-        continue
-      }
-      break
-    }
-    if (leadingIndentWidth(next.text) >= 4) {
-      j++
-      continue
-    }
-    if (
-      isFootnoteDefLine(next.text) ||
-      ATX_HEADING_RE.test(next.text) ||
-      isListItemLine(next.text) ||
-      BLOCKQUOTE_RE.test(next.text) ||
-      fenceMarker(next.text) ||
-      isMathBlockInterruptLine(next.text) ||
-      isThematicBreak(next.text)
-    ) {
-      break
-    }
-    // Lazy paragraph continuation of the definition's first paragraph.
-    j++
+    accepted = next
   }
-  return j
+  return accepted
+}
+
+function startsInterruptingBlock(text: string): boolean {
+  return ATX_HEADING_RE.test(text) || isListItemLine(text) ||
+    BLOCKQUOTE_RE.test(text) || isFenceOpen(text) ||
+    isMathBlockInterruptLine(text) || isThematicBreak(text)
 }
 
 /** A run ends at the first invalid definition, including a footnote
@@ -356,17 +333,7 @@ function tryLinkRefDefBlock(lines: ScannedLine[], i: number): number | null {
   for (let j = i; j < lines.length; j++) {
     const line = lines[j]
     if (!line || line.text.trim() === '') break
-    if (
-      j > i &&
-      (ATX_HEADING_RE.test(line.text) ||
-        isListItemLine(line.text) ||
-        BLOCKQUOTE_RE.test(line.text) ||
-        fenceMarker(line.text) ||
-        isMathBlockInterruptLine(line.text) ||
-        isThematicBreak(line.text))
-    ) {
-      break
-    }
+    if (j > i && startsInterruptingBlock(line.text)) break
     buf += line.text
     if (line.terminated) buf += '\n'
     runLines++
@@ -508,12 +475,7 @@ function keepsFlatParagraphOpen(s: string): boolean {
   if (leadingIndentWidth(s) >= 4) return false
   return !(
     SETEXT_UNDERLINE_RE.test(s) ||
-    ATX_HEADING_RE.test(s) ||
-    isThematicBreak(s) ||
-    isListItemLine(s) ||
-    BLOCKQUOTE_RE.test(s) ||
-    fenceMarker(s) !== null ||
-    isMathBlockInterruptLine(s) ||
+    startsInterruptingBlock(s) ||
     isFootnoteDefLine(s) ||
     startsLinkRefDef(s) ||
     isTableRow(s)
@@ -541,23 +503,23 @@ function breaksUnorderedListItem(lines: ScannedLine[], itemStart: number, j: num
     if (isListItemLine(after.text)) return true
     return !isLazyUnorderedContinuation(itemStartLine, after.text)
   }
-  if (lazyContinuationIndent(next.text) >= col && next.text.trim() !== '') return false
-  if (isListItemLine(next.text)) return true
-  if (
-    ATX_HEADING_RE.test(next.text) ||
-    isThematicBreak(next.text) ||
-    fenceMarker(next.text) ||
-    isMathBlockInterruptLine(next.text) ||
-    BLOCKQUOTE_RE.test(next.text) ||
-    isFootnoteDefLine(next.text) ||
+  if (lazyContinuationIndent(next.text) >= col) return false
+  return interruptsListItem(lines, j, next.text)
+}
+
+function startsTable(text: string, separator: ScannedLine | undefined): boolean {
+  return !!separator && isTableRow(text, separator.text) && TABLE_SEP_RE.test(separator.text)
+}
+
+// Ordered and unordered items have different indentation and blank-line
+// rules, but the same interrupts once those checks have passed.
+function interruptsListItem(lines: ScannedLine[], j: number, text: string): boolean {
+  return (
+    startsInterruptingBlock(text) ||
+    isFootnoteDefLine(text) ||
     tryLinkRefDefBlock(lines, j) !== null ||
-    (isTableRow(next.text, lines[j + 1]?.text) &&
-          lines[j + 1] &&
-          TABLE_SEP_RE.test(lines[j + 1]?.text ?? ''))
-  ) {
-    return true
-  }
-  return false
+    startsTable(text, lines[j + 1])
+  )
 }
 
 /**
@@ -721,7 +683,6 @@ export function tokenizeBlocks(source: string): BlockToken[] {
             j++
             continue
           }
-          if (isListItemLine(next.text)) break
           if (next.text.trim() === '') {
             j++
             continue
@@ -734,20 +695,7 @@ export function tokenizeBlocks(source: string): BlockToken[] {
           if ((lines[j - 1]?.text.trim() ?? '') === '' && leadingIndentWidth(next.text) >= 4) {
             break
           }
-          if (
-            ATX_HEADING_RE.test(next.text) ||
-            isThematicBreak(next.text) ||
-            fenceMarker(next.text) ||
-            isMathBlockInterruptLine(next.text) ||
-            BLOCKQUOTE_RE.test(next.text) ||
-            isFootnoteDefLine(next.text) ||
-            tryLinkRefDefBlock(lines, j) !== null ||
-            (isTableRow(next.text, lines[j + 1]?.text) &&
-          lines[j + 1] &&
-          TABLE_SEP_RE.test(lines[j + 1]?.text ?? ''))
-          ) {
-            break
-          }
+          if (interruptsListItem(lines, j, next.text)) break
           j++
           continue
         }
@@ -786,15 +734,7 @@ export function tokenizeBlocks(source: string): BlockToken[] {
         // `>` groups separated by blanks are separate blockquotes.
         if (next.text.trim() === '') break
         if (!BLOCKQUOTE_RE.test(next.text)) {
-          if (
-            ATX_HEADING_RE.test(next.text) ||
-            isListItemLine(next.text) ||
-            fenceMarker(next.text) ||
-            isMathBlockInterruptLine(next.text) ||
-            isThematicBreak(next.text)
-          ) {
-            break
-          }
+          if (startsInterruptingBlock(next.text)) break
           // Laziness: an unmarked line continues the quote only while the
           // quote's content ends in an open paragraph — never an indented
           // code block, an open fence, or a closed-by-`>`-blank paragraph
@@ -924,9 +864,7 @@ export function tokenizeBlocks(source: string): BlockToken[] {
         // A FOOTNOTE definition can (cmark-gfm parses it as a container
         // start), so `text[^1]\n[^1]: note` resolves without a blank line.
         isFootnoteDefLine(next.text) ||
-        (isTableRow(next.text, lines[j + 1]?.text) &&
-          lines[j + 1] &&
-          TABLE_SEP_RE.test(lines[j + 1]?.text ?? ''))
+        startsTable(next.text, lines[j + 1])
       ) {
         break
       }

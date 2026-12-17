@@ -40,6 +40,15 @@ whitespace, bounded chunk seams, first-wins definitions and exact URLs.
 The payload tests compare both the definition and inline-link paths, including
 escapes, EOF, split delimiters, long inputs and custom entity decoder calls.
 
+To use an independent oracle, set `VETCH_REFERENCE_DIST` to the absolute
+`dist` directory of an unmodified TypeScript checkout before running
+`npm run test:vetch` and `npm run test:vetch:selection`. Then run
+`node vetch/check-footnotes.mjs` from the package root with the pinned
+Rust toolchain installed. It enumerates all four line kinds through seven
+events, checks native Rust against the original first token, and runs the
+staged module at every event boundary. The held-out tests separately split
+the original strings, including CRLF, surrogate pairs and indentation.
+
 For a standalone opt-in build, run `npm run build:vetch`. It recreates
 `vetch/target/package` from source. For a local consumer test, run
 `(cd vetch/target/package && npm pack --pack-destination ..)`. The private
@@ -244,6 +253,16 @@ stays open, and the mutated function fails the kernel's text equality.
   a list item, indented code, quote or footnote waits for a complete
   nonblank, including when the block absorbed its trailing blank. The
   returned count indexes the original tokens for exact JS offsets.
+* A footnote starts with a nonzero exclusive end. Rust keeps that end
+  through tentative blanks, advances through an indented continuation,
+  and accepts lazy text only with no intervening blank. Zero stops the
+  scan. TypeScript classifies each line, slices content and builds tokens.
+  A sealed note followed by blanks depends on the line that confirmed the
+  break. Both builds now guard this line on rewrites without sealing it.
+  The browser test retains a shipping counterexample. Replacing three
+  spaces before outside text with a tab can leave that text in a separate
+  code block at finish. In that frame the oracle is the shipping build's
+  fresh render. Both candidates must put the text inside the footnote.
 * Each scanner owns independent Rust `BTreeMap<String, u32>` indexes for
   references and footnotes. Each generated token refers to a private JS Map
   in the emitting module. Only lookup, membership and updates are used.
@@ -305,11 +324,22 @@ stays open, and the mutated function fails the kernel's text equality.
   vectors and [#357](https://github.com/jonathanKingston/vetch/pull/357)
   covers closures and Option combinators. Neither is needed for this build.
 
+## Remaining TypeScript parser transitions
+
+| Risk | State still in TypeScript | Failure to guard against |
+| --- | --- | --- |
+| High | Snapshot invalidation, sealing events and active-tail restart | A correction reopens a committed definition or leaves stale offsets. |
+| High | Definition starts, label normalization, duplicate order and payload ownership | A late duplicate changes which reference or footnote resolves. |
+| High | List indentation, lazy quote continuation and paragraph interruption | A partial marker changes a preceding container or setext heading. |
+| High | Inline pending links, emphasis, strike and footnote holds | Escapes, code spans or EOF release the wrong text. |
+| Medium | Table delimiter lookahead, math and extension switches | A partial row or optional syntax changes block precedence. |
+
 ## Port checklist
 
 - [x] Incremental LF boundary and UTF-16 offsets in emitted JS.
 - [x] Rust-owned label indexes and first-wins handles for both definition kinds.
 - [x] Promote safe blank boundaries over the unsealed suffix in Rust.
+- [x] Decide footnote continuation across tentative blank runs in Rust.
 - [x] Count indentation and strip four columns for code, footnotes, quotes and lists.
 - [x] Match closed and pending inline code delimiters in Rust.
 - [x] Classify thematic breaks without changing setext or list precedence.

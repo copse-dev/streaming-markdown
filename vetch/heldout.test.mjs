@@ -1,5 +1,9 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import * as tsBlocks from '../dist/block-tokenizer.js'
+import * as portBlocks from './target/package/dist/block-tokenizer.js'
 import { loadCommonMarkSpec } from '../tests/commonmark/load-spec.ts'
 import { IncrementalSourceScanner as Reference } from '../dist/incremental-scan.js'
 import { IncrementalSourceScanner as Port } from './target/package/dist/incremental-scan.js'
@@ -37,4 +41,57 @@ test('irregular chunking preserves seal, rewind and definition events', (t) => {
   }
   assert.ok(resets > 0)
   t.diagnostic(JSON.stringify({ examples: corpus.length, frames, resets }))
+})
+
+const oracle = resolve(process.env.VETCH_REFERENCE_DIST || 'dist', 'block-tokenizer.js')
+const { tokenizeBlocks, collectFootnoteDefinitions } = await import(pathToFileURL(oracle))
+
+test('footnote gaps, continuations and rewrites match fresh token and definition scans', t => {
+  let frames = 0
+  for (const gap of ['', '\n', ' \t\r\n\n', '\u00a0\n']) {
+    for (const row of ['plain', '   outside', '    inside', '\t😀', '   \t# inner',
+      '# head', '---', '1. list', '> quote', '~~~js', '$$', '[^A]: dup', '[r]: /x']) {
+      const ts = new Reference()
+      const port = new Port()
+      const start = 'See[^a].\n\n[^a]: first 😀\r\nlazy\n' + gap
+      const text = start + row + '\r\n\nEnd.\n'
+      const check = source => {
+        const notes = collectFootnoteDefinitions(source)
+        for (const engine of [ts, port]) assert.deepEqual(engine.footnoteDefs(source), notes, source)
+        const a = ts.advance(source)
+        const b = port.advance(source)
+        assert.deepEqual(a, b, source)
+        assert.deepEqual(b.tokens, tokenizeBlocks(source), source)
+        for (const engine of [ts, port]) assert.deepEqual(engine.footnoteDefs(source), notes, source)
+        frames++
+      }
+      for (let i = 0; i <= text.length; i++) check(text.slice(0, i))
+      check(start + '   outside\n')
+      check(start + '\tcorrected\n[^A]: duplicate\n')
+      check(start)
+      check(text)
+    }
+  }
+  t.diagnostic(frames + ' incremental footnote frames')
+})
+
+test('shared interrupts retain list, quote, table and definition precedence', t => {
+  let frames = 0
+  for (const start of ['1. first', '- first', '> first', 'a|b\n-|-',
+    'first', '[r]: /url', '[^a]: first']) {
+    for (const gap of ['\n', '\r\n\n']) {
+      for (const line of ['> quote', '# hi', '- item', '2. other', '    3. item', '---',
+        '~~~js', '$$', 'a|b\n-|-\n1|2', '[r]: /x', '[^a]: note', ' \ttext', '😀']) {
+        const text = start + gap + line + '\r\n'
+        for (let end = start.length; end <= text.length; end++) {
+          const source = text.slice(0, end)
+          const expected = tokenizeBlocks(source)
+          assert.deepEqual(tsBlocks.tokenizeBlocks(source), expected, source)
+          assert.deepEqual(portBlocks.tokenizeBlocks(source), expected, source)
+          frames++
+        }
+      }
+    }
+  }
+  t.diagnostic(frames + ' interrupt frames')
 })
