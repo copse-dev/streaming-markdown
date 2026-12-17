@@ -100,10 +100,10 @@ test('pending footnote preserves UTF-16 offsets at every prefix, mask and split'
         const left = prefix.slice(0, cut)
         const before = original.footnoteHoldStart(left, mask)
         for (const footnotes of [true, false]) {
-          emitted.withConfig({ footnotes }, () => {
-            assert.equal(emitted.footnoteHoldStart(left, mask), footnotes ? before : cut)
-            assert.equal(emitted.footnoteHoldStart(prefix, mask), footnotes ? expected : end)
-          })
+          const owner = { footnotes }
+          const read = s => emitted.withConfig(owner, () => emitted.footnoteHoldStart(s, mask))
+          assert.equal(read(left), footnotes ? before : cut)
+          assert.equal(read(prefix), footnotes ? expected : end)
         }
         partitions++
       }
@@ -157,4 +157,63 @@ test('real code masks and inline callbacks survive appends, edits and rewinds', 
     for (const api of [current, emitted]) assert.deepEqual(trace(api, enabled), oracle)
     t.diagnostic(oracle.length + ' callback and hold observations')
   }
+})
+
+test('cursor reads only the remaining units and is private to a render owner', t => {
+  const a = {}, b = {}
+  const tail = 'x'.repeat(4096)
+  const mask = []
+  // Observe the real adapter at its UTF-16 boundary, leaving each value intact.
+  const getter = t.mock.method(String.prototype, 'charCodeAt')
+  function reads(s, owner = a) {
+    getter.mock.resetCalls()
+    const actual = emitted.withConfig(owner, () => emitted.footnoteHoldStart('[^' + s, mask))
+    const count = getter.mock.calls.filter(c => c.this === s).length
+    assert.equal(actual, original.footnoteHoldStart('[^' + s, mask))
+    return count
+  }
+  assert.equal(reads(tail), tail.length)
+  assert.equal(reads(tail + 'ab'), 2)
+  assert.equal(reads(tail + 'a]'), 1)
+  assert.equal(reads(tail), 1)
+  assert.equal(reads(tail, b), tail.length)
+  assert.equal(reads('x '.padEnd(4096, 'x')), 2)
+  assert.equal(reads('yyy '.padEnd(4096, 'x')), 4)
+  assert.equal(reads(tail + 'a', b), 1)
+  assert.equal(reads(tail + 'a'), tail.length + 1)
+  assert.equal(reads('y'.repeat(64), b), 64)
+  emitted.withConfig(a, () => {
+    assert.throws(() => emitted.withConfig(b, () => { throw Error('nested') }), /nested/)
+    getter.mock.resetCalls()
+    emitted.footnoteHoldStart('[^' + tail + 'ab', mask)
+    assert.equal(getter.mock.calls.filter(c => c.this === tail + 'ab').length, 1)
+  })
+})
+
+test('mask changes, edits and rewinds revalidate the last eligible opener', t => {
+  const owner = {}, mask = []
+  let frames = 0
+  function check(s) {
+    const actual = emitted.withConfig(owner, () => emitted.footnoteHoldStart(s, mask))
+    assert.equal(actual, original.footnoteHoldStart(s, mask))
+    frames++
+  }
+  for (const text of inputs()) {
+    // The mask is deliberately reused and changed in place. The prefix is
+    // valid on its own even when a cut splits a surrogate or slash run.
+    const s = '[^abc' + text + '[^xyz'
+    mask.fill(false)
+    check(s)
+    mask[s.length - 5] = true
+    check(s)
+    mask[0] = true
+    check(s)
+    mask[s.length - 5] = false
+    check(s)
+    check(s.slice(0, -3))
+    check(s.slice(0, -3) + 'x\u2028z')
+    check(s.slice(0, -3) + 'xy]')
+    check(s)
+  }
+  t.diagnostic(frames + ' cursor decisions')
 })

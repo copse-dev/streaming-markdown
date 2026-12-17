@@ -7,6 +7,18 @@ pub struct Hold {
     pub odd: bool,
 }
 
+/// Resolve a candidate located by reverse literal search. The run length
+/// counts contiguous backslashes immediately before the opening bracket.
+pub fn hold_open(masked: bool, slashes: u32) -> bool {
+    !masked && slashes % 2 == 0
+}
+
+/// Once the last eligible opener is known, the suffix can only release it.
+/// In state zero the normalizer stays at zero exactly for ECMAScript space.
+pub fn hold_live(unit: u32) -> bool {
+    unit != 93 && crate::normalization::label_step(0, unit) != 0
+}
+
 pub fn hold_step(
     unit: u32,
     at: u32,
@@ -18,17 +30,15 @@ pub fn hold_step(
     let mut next_eligible = false;
     let mut next_odd = false;
     match unit {
-        91 => next_eligible = !masked && !odd, // [
-        92 => next_odd = !odd,                 // backslash
-        93 => latest = 0,                      // ]
+        91 => next_eligible = hold_open(masked, if odd { 1 } else { 0 }), // [
+        92 => next_odd = !odd,                                            // backslash
         94 => {
             if eligible {
                 latest = at;
             }
         }
         _ => {
-            // State zero stays zero exactly for ECMAScript whitespace.
-            if latest != 0 && crate::normalization::label_step(0, unit) == 0 {
+            if latest != 0 && !hold_live(unit) {
                 latest = 0;
             }
         }
