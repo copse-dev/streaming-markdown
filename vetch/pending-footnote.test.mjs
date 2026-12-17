@@ -4,7 +4,7 @@ import { mkdtempSync } from 'node:fs'
 import { resolve } from 'node:path'
 import test from 'node:test'
 import { pathToFileURL } from 'node:url'
-import { holdStep } from './target/package/dist/generated/core.mjs'
+import { holdOpen, holdStep } from './target/package/dist/generated/core.mjs'
 
 async function load(root) {
   const from = name => import(pathToFileURL(resolve(root, name + '.js')))
@@ -216,4 +216,13 @@ test('mask changes, edits and rewinds revalidate the last eligible opener', t =>
     check(s)
   }
   t.diagnostic(frames + ' cursor decisions')
+})
+
+test('opener parity covers the u32 high bit, upper bound and guards', () => {
+  for (const n of [0, 1, 2, 3, 65535, 65536, 0x7fffffff, 0x80000000, 0xfffffffe, 0xffffffff]) {
+    assert.equal(holdOpen(false, n), n % 2 === 0)
+    assert.equal(holdOpen(true, n), false)
+  }
+  assert.throws(() => holdOpen(0, 0), TypeError)
+  for (const n of [-1, 0.5, 2 ** 32]) assert.throws(() => holdOpen(false, n), RangeError)
 })

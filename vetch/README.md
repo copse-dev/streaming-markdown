@@ -250,6 +250,14 @@ outside the proof. The generated crate elaborates with external string and
 map declarations. These operations are axioms in the model. Neither bracket
 theorem depends on them. Elaboration alone establishes no parser equivalence.
 
+The same check runs `Opener.extracted_agrees` on the emitted footnote
+opener function. For each valid Boolean mask and u32 slash count, the
+extracted Rust predicate and the interpreter for its byte-matched JS agree
+that an opener must be unmasked and preceded by an even run. This assumes
+the specified JS bitwise semantics and successful primitive guards. It does
+not cover how the adapter finds candidates, builds masks or reuses a cursor.
+Changing the emitted bit mask from 1 to 2 must fail the exact-text check.
+
 ## State and limits
 
 * Each DOM renderer retains its previous line-split input. The string path
@@ -269,7 +277,9 @@ theorem depends on them. Elaboration alone establishes no parser equivalence.
   width means no opener. Zero close with a positive width means the run
   is still open. A lookup can start inside a run. The host projects one
   clamped byte per UTF-16 code unit only when the text contains a backtick.
-  Each pass shares its projection across lookups and then discards it.
+  This uses the same conversion as link windows, including projecting
+  U+2028 and U+2029 to CR. Only ASCII backticks affect a code run.
+  Each pass owns its bytes across lookups, independent of link scratch space.
   Clamping avoids treating a non-ASCII low byte as punctuation. Escapes,
   autolink priority, masking and slicing the original text remain in the
   host. An unfinished span can be rescanned after an edit.
