@@ -3,19 +3,12 @@ import { it } from 'node:test'
 import assert from 'node:assert/strict'
 import { StreamingMarkdownRenderer } from './streaming.ts'
 
-// jsdom does not yet supply atomic moves. Exercise the offset translation
-// here, then verify native moveBefore and real selections in Chromium.
+// Use jsdom's own insertBefore path without a moveBefore shim. The engine
+// tests separately trace native atomic moves and transient removals.
 it('retains a plain reference label on resolve, href correction, rewind and finish', () => {
   const host = document.body.appendChild(document.createElement('div'))
   const renderer = new StreamingMarkdownRenderer(host)
   const selection = document.getSelection()!
-  const before = Object.getOwnPropertyDescriptor(Element.prototype, 'moveBefore')
-  if (!before) {
-    Object.defineProperty(Element.prototype, 'moveBefore', {
-      configurable: true,
-      value: Element.prototype.insertBefore,
-    })
-  }
   try {
     const text = 'See [guide][g] now.\n\nAfter.\n\n'
     const full = text + '[g]: /one'
@@ -52,21 +45,12 @@ it('retains a plain reference label on resolve, href correction, rewind and fini
   } finally {
     selection.removeAllRanges()
     host.remove()
-    if (!before) Reflect.deleteProperty(Element.prototype, 'moveBefore')
   }
 })
 
 it('retains the formatted label and both backward endpoints across a late definition', () => {
   const host = document.body.appendChild(document.createElement('div'))
   const selection = document.getSelection()!
-  const before = Object.getOwnPropertyDescriptor(Element.prototype, 'moveBefore')
-  if (!before) {
-    // This only tests the renderer logic. The engine suite uses native DOM.
-    Object.defineProperty(Element.prototype, 'moveBefore', {
-      configurable: true,
-      value: Element.prototype.insertBefore,
-    })
-  }
   try {
     const renderer = new StreamingMarkdownRenderer(host)
     const intro = '[**field** and *guide*][g]\n\nAfter.\n\n'
@@ -94,7 +78,6 @@ it('retains the formatted label and both backward endpoints across a late defini
   } finally {
     selection.removeAllRanges()
     host.remove()
-    if (!before) Reflect.deleteProperty(Element.prototype, 'moveBefore')
   }
 })
 
@@ -151,6 +134,31 @@ it('keeps a selected label through a late title but replaces changed host decora
     renderer.finish(intro + '/two')
     assert.notEqual(host.querySelector('a'), link)
     assert.equal(host.querySelector('a')!.getAttribute('target'), '_blank')
+  } finally {
+    selection.removeAllRanges()
+    host.remove()
+  }
+})
+
+it('retains a backward selection from an untouched paragraph into the moved label', () => {
+  const host = document.body.appendChild(document.createElement('div'))
+  const renderer = new StreamingMarkdownRenderer(host)
+  const selection = document.getSelection()!
+  try {
+    const start = 'See [**field** and *guide*][g].\n\nAfter.\n\n'
+    renderer.update(start)
+    const focus = host.querySelector('strong')!.firstChild!
+    const anchor = host.querySelectorAll('p')[1]!.firstChild!
+    selection.setBaseAndExtent(anchor, 4, focus, 1)
+    for (const source of [start + '[g]: /one', start]) {
+      renderer.finish(source)
+      assert.equal(host.querySelector('strong')!.firstChild, focus)
+      assert.equal(host.querySelectorAll('p')[1]!.firstChild, anchor)
+      assert.equal(selection.anchorNode, anchor)
+      assert.equal(selection.focusNode, focus)
+      assert.equal(selection.anchorOffset, 4)
+      assert.equal(selection.focusOffset, 1)
+    }
   } finally {
     selection.removeAllRanges()
     host.remove()

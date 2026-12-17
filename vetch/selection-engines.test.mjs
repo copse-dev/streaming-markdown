@@ -9,6 +9,45 @@ import { chromium, firefox, webkit } from 'playwright-core'
 // engine must preserve the original label even without atomic moves.
 function exercise(api, backend, decorator) {
   api.setDefaultConfig({ linkReferences: true, sanitizerBackend: backend })
+  // moveBefore also emits a childList removal. Count the actual native
+  // operation on each original subtree separately from removal records.
+  function track(host, nodes) {
+    const observer = new MutationObserver(() => {})
+    observer.observe(host, { subtree: true, childList: true, characterData: true })
+    const moves = new Set()
+    const insert = Node.prototype.insertBefore
+    let reinserted = 0
+    Node.prototype.insertBefore = function (node, before) {
+      if (node.isConnected && node.parentNode !== this && nodes.some(t => node.contains(t))) reinserted++
+      return insert.call(this, node, before)
+    }
+    const atomic = Element.prototype.moveBefore
+    if (atomic) Element.prototype.moveBefore = function (node, before) {
+      atomic.call(this, node, before)
+      moves.add(node)
+    }
+    return {
+      read() {
+        const records = observer.takeRecords()
+        const removals = records.flatMap(r => [...r.removedNodes])
+          .filter(n => nodes.some(t => n.contains(t)))
+        const trace = {
+          reinserted,
+          atomic: removals.filter(n => moves.has(n)).length,
+          detached: removals.filter(n => !moves.has(n)).length,
+          rewritten: records.some(r => r.type === 'characterData' && nodes.includes(r.target)),
+        }
+        moves.clear()
+        reinserted = 0
+        return { records, trace }
+      },
+      stop() {
+        observer.disconnect()
+        Node.prototype.insertBefore = insert
+        if (atomic) Element.prototype.moveBefore = atomic
+      },
+    }
+  }
   const results = []
   for (const [before, after] of [['See ', ' now.'], ['', ''], ['See ', ''], ['', ' now.']]) {
     const intro = before + '[**field** and *guide*][g]' + after + '\n\nAfter.\n\n'
@@ -39,10 +78,12 @@ function exercise(api, backend, decorator) {
       const anchor = guide.firstChild
       const middle = field.nextSibling
       selection.setBaseAndExtent(anchor, 4, focus, 1)
+      const tracker = track(host, [focus, middle, anchor])
       if (selection.toString() !== 'ield and guid') throw new Error('Invalid initial selection')
       for (const [method, input] of frames) {
         if (input !== undefined) source = input
         renderer[method](input)
+        const { trace } = tracker.read()
         const same = p === host.querySelector('p') && field === p.querySelector('strong') &&
           guide === p.querySelector('em') && middle === field.nextSibling &&
           middle === guide.previousSibling && field.firstChild === focus && guide.firstChild === anchor &&
@@ -50,13 +91,14 @@ function exercise(api, backend, decorator) {
           anchor.data === 'guide' && focus.data === 'field' && middle.data === ' and '
         const selected = selection.anchorNode === anchor && selection.focusNode === focus &&
           selection.anchorOffset === 4 && selection.focusOffset === 1 &&
-          selection.toString() === 'ield and guid'
+          selection.direction === 'backward' && selection.toString() === 'ield and guid'
         const html = host.querySelector('.stream-complete').innerHTML
         if (method === 'finish' && html !== api.renderMarkdown(source)) {
           throw new Error('Static output mismatch at ' + JSON.stringify(source))
         }
-        results.push({ mode, method, source, same, selected, html: host.innerHTML, visible: host.innerText })
+        results.push({ mode, method, source, same, selected, trace, html: host.innerHTML, visible: host.innerText })
       }
+      tracker.stop()
       selection.removeAllRanges()
       host.remove()
     }
@@ -85,8 +127,7 @@ function exercise(api, backend, decorator) {
     const middle = field.nextSibling
     const selection = getSelection()
     selection.setBaseAndExtent(anchor, 4, focus, 1)
-    const observer = new MutationObserver(() => {})
-    observer.observe(host, { subtree: true, childList: true, characterData: true })
+    const tracker = track(host, [focus, middle, anchor])
     const stable = [heading, focus, middle, anchor, after]
     const frames = []
     if (mode.endsWith('tail')) {
@@ -106,7 +147,7 @@ function exercise(api, backend, decorator) {
     for (const [method, input] of frames) {
       if (input !== undefined) source = input
       renderer[method](input)
-      const records = observer.takeRecords()
+      const { records, trace } = tracker.read()
       const disturbed = nodes => records.some(r =>
         nodes.includes(r.target) || [...r.removedNodes].some(n => nodes.some(t => n.contains(t))))
       if (disturbed([h1, heading, suffix, after]) || h1 !== host.querySelector('h1') ||
@@ -133,12 +174,79 @@ function exercise(api, backend, decorator) {
           host.querySelector('.stream-complete').innerHTML !== api.renderMarkdown(source, options)) {
         throw new Error('Title output mismatch at ' + JSON.stringify(source))
       }
-      results.push({ mode, method, source, same, selected, withdrawn,
+      results.push({ mode, method, source, same, selected, withdrawn, trace,
         html: host.innerHTML, visible: host.innerText })
     }
-    observer.disconnect()
+    tracker.stop()
     selection.removeAllRanges()
     host.remove()
+  }
+  return results
+}
+
+// Independent controls use the same public entry and real native Selection.
+// Count writes so a redundant restoration of an unrelated range also fails.
+function controls(api, backend) {
+  api.setDefaultConfig({ linkReferences: true, sanitizerBackend: backend })
+  const intro = 'See [**field** and *guide*][g].\n\nAfter.\n\n'
+  const full = intro + '[g]: /one'
+  const results = []
+  for (const mode of ['outside', 'empty', 'changed', 'forward', 'cross', 'caret', 'plain']) {
+    const host = document.body.appendChild(document.createElement('div'))
+    const renderer = new api.StreamingMarkdownRenderer(host)
+    const plain = mode === 'plain'
+    const start = plain ? intro.replace('**field** and *guide*', 'guide') : intro
+    renderer.update(start)
+    const [p, suffix] = host.querySelectorAll('p')
+    const other = suffix.firstChild
+    const first = plain ? p.firstChild : p.querySelector('strong').firstChild
+    const last = plain ? first : p.querySelector('em').firstChild
+    const selection = getSelection()
+    const [anchor, a, focus, f] = {
+      outside: [other, 4, other, 1],
+      empty: [],
+      changed: [last, 4, first, 1],
+      forward: [first, 1, last, 4],
+      cross: [other, 4, first, 1],
+      caret: [first, 2, first, 2],
+      plain: [first, 9, first, 6],
+    }[mode]
+    if (anchor) selection.setBaseAndExtent(anchor, a, focus, f)
+    const direction = selection.direction
+    const native = Selection.prototype.setBaseAndExtent
+    let writes = 0
+    Selection.prototype.setBaseAndExtent = function (...args) {
+      writes++
+      return native.apply(this, args)
+    }
+    try {
+      const resolved = mode === 'changed' ? full.replace('field', 'new') : start + '[g]: /one'
+      for (const source of [resolved, start]) {
+        renderer.finish(source)
+        if (host.querySelector('.stream-complete').innerHTML !== api.renderMarkdown(source)) {
+          throw new Error('Wrong control HTML for ' + mode)
+        }
+        if (mode === 'changed') break
+        if (!anchor) {
+          if (selection.rangeCount) throw new Error('Created a selection')
+        } else {
+          const delta = plain && source === resolved ? 5 : 0
+          if (selection.anchorNode !== anchor || selection.focusNode !== focus ||
+              selection.anchorOffset !== a - delta || selection.focusOffset !== f - delta ||
+              selection.direction !== direction || !anchor.isConnected || !focus.isConnected) {
+            throw new Error('Lost control endpoints for ' + mode)
+          }
+        }
+      }
+      if (['outside', 'empty', 'changed'].includes(mode) && writes) {
+        throw new Error('Unexpected selection write for ' + mode)
+      }
+      results.push({ mode, writes })
+    } finally {
+      Selection.prototype.setBaseAndExtent = native
+      selection.removeAllRanges()
+      host.remove()
+    }
   }
   return results
 }
@@ -153,6 +261,8 @@ const bundle = await build({
       "import { dompurifyBackend } from '@copse/streaming-markdown/sanitizers/dompurify'",
       "import { appLinkDecorator } from '@copse/streaming-markdown/host/workspace'",
       'const exercise = ' + exercise.toString(),
+      'const controls = ' + controls.toString(),
+      'window.check = () => [ts, port].map(api => controls(api, dompurifyBackend))',
       'window.run = () => [control, ts, port].map(api => exercise(api, dompurifyBackend, appLinkDecorator))',
     ].join('\n'),
     resolveDir: process.cwd(),
@@ -191,14 +301,33 @@ for (const engine of [firefox, webkit, chromium]) {
       assert.deepEqual(lost(port.filter(r => r.withdrawn === false)).slice(0, 1), [])
       const tailLosses = failures.filter(r => r.mode.endsWith('tail'))
       t.diagnostic(JSON.stringify({ tailLosses: tailLosses.length, firstTailLoss: tailLosses[0]?.source }))
-      await t.test('late resolution and rewind keep both original endpoints', sub => {
-        // All frames have already run. Report a missing browser capability
-        // separately from passing href edits and static output parity.
-        if (!atomic && failures.length) {
-          sub.todo('No Element.moveBefore. ' + failures.length + ' frames lost identity or selection.')
-        }
-        assert.equal(failures.length, 0)
-      })
+      assert.deepEqual(failures.slice(0, 1), [])
+      const count = (rows, key) => rows.reduce((sum, r) => sum + r.trace[key], 0)
+      const nativeMoves = count(port, 'atomic')
+      const detaches = count(port, 'detached')
+      t.diagnostic(JSON.stringify({ nativeMoves, detaches, rewritten: count(port, 'rewritten'),
+        detachFrames: port.filter(r => r.trace.detached).length, controlDetaches: count(control, 'detached') }))
+      assert.equal(count(port, 'rewritten'), 0)
+      assert.equal(atomic ? detaches : nativeMoves, 0)
+      // Each change of parent moves the same three original siblings.
+      assert.equal(nativeMoves + detaches, 44 * 3)
+      for (const { trace } of port) assert.equal(trace.detached, trace.reinserted)
+      const [tsChecks, portChecks] = await page.evaluate(() => window.check())
+      assert.deepEqual(portChecks, tsChecks)
+      t.diagnostic(JSON.stringify(portChecks))
+      if (atomic) {
+        // Exercise the fallback in the other engines too, without shimming
+        // the DOM operation. The page is discarded immediately afterwards.
+        const fallback = await page.evaluate(() => {
+          Element.prototype.moveBefore = undefined
+          return window.run()[2]
+        })
+        assert.deepEqual(fallback.map(output), port.map(output))
+        assert.deepEqual(lost(fallback).slice(0, 1), [])
+        assert.equal(count(fallback, 'detached'), 44 * 3)
+        assert.equal(count(fallback, 'rewritten'), 0)
+        for (const { trace } of fallback) assert.equal(trace.detached, trace.reinserted)
+      }
     } finally {
       await browser.close()
     }
