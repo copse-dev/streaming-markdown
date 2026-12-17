@@ -6,6 +6,8 @@ import type { DefinitionIndex, DefinitionState } from './definition-index.ts'
 
 import { classifyFenceBytes, advance, codeSpan, definitions, definitionSlot, indent, listMarker, payloadEnd, referenceGapBytes, safePrefix, scanReferenceBrackets, thematicBreak } from './generated/core.mjs'
 
+export { footnoteEnd } from './generated/core.mjs'
+
 const encoder = new TextEncoder()
 
 /** Holds only the last input to this split, which may be an open block slice. */

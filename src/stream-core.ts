@@ -155,6 +155,13 @@ export function createCodeSpanScanner(text: string) {
   return (from: number) => nextCodeSpan(text, from)
 }
 
+// A blank run belongs to the definition only once an indented line follows.
+export function footnoteEnd(accepted: number, index: number, kind: number): number {
+  if (kind === 0) return accepted
+  if (kind === 1 || (kind === 2 && index === accepted)) return index + 1
+  return 0
+}
+
 const THEMATIC_BREAK_RE = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/
 
 /** Match a CommonMark thematic break in an already split line. */
