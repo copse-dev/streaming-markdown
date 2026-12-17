@@ -47,6 +47,7 @@ import {
   tokenizeBlocks,
   type BlockToken,
 } from './block-tokenizer.ts'
+import { canExtendAcrossBlank } from './boundary-input.ts'
 import { advanceSafeBoundary, createDefinitions } from './stream-core.ts'
 import { sealDefinitions, type Collector, type DefinitionIndex } from './definition-index.ts'
 import { type FootnoteDefinitionMap } from './footnotes.ts'
@@ -109,7 +110,7 @@ export class IncrementalSourceScanner {
   #safeTokenCount = 0
   /** Source offset of the safe boundary; scans resume here. */
   #safeOffset = 0
-  /** Rewrites must preserve the sealed prefix and any confirming line. */
+  /** Rewrites must preserve the sealed prefix and any confirming token. */
   #guardEnd = 0
   #safePrefix = ''
   /** Nearest non-blank kind before the safe boundary (boundary-rule input). */
@@ -244,13 +245,13 @@ export class IncrementalSourceScanner {
     // `startsWith` flattens the rope (an O(prefix) copy + allocation per
     // update), while V8's `slice` is an O(1) SlicedString view. Keep the slice.
     if (sealed.length) {
-      // The line proving that a footnote ended can itself be edited into
-      // a continuation. Guard that line too, but leave it in the forming
-      // suffix. Keep this witness across updates with no newly sealed tokens.
+      // The token proving that a container ended can itself be edited into
+      // a continuation. A table may depend on its second line.
+      // Guard the entire first forming token until the boundary advances.
       let i = sealed.length - 1
       while (sealed[i]?.kind === 'blank') i--
-      this.#guardEnd = sealed[i]?.kind === 'footnote_def'
-        ? source.indexOf('\n', this.#safeOffset) + 1 || source.length
+      this.#guardEnd = canExtendAcrossBlank(sealed[i]?.kind ?? null)
+        ? tokens[this.#safeTokenCount]!.end
         : this.#safeOffset
       this.#safePrefix = source.slice(0, this.#guardEnd)
     }

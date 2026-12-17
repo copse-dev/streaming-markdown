@@ -235,3 +235,21 @@ it('invalidates the confirming line when a sealed footnote regains its blank run
     }
   }
 })
+
+it('reopens containers when a correction changes the token proving they ended', () => {
+  for (const [before, after] of [
+    ['# outside\n', '    more\n'],
+    ['a|b\n- | -\n', 'a|b\n'],
+    ['[r]:\n  /url\n', '[r]:\n'],
+  ] as const) {
+    for (const head of ['1. one', '- one', '    one', '> one']) {
+      const scanner = new IncrementalSourceScanner()
+      const prefix = head + '\n\n'
+      scanner.advance(prefix + before)
+      const source = prefix + after
+      const result = scanner.advance(source)
+      assert.deepEqual(result.tokens, tokenizeBlocks(source), prefix + before)
+      assert.deepEqual(scanner.linkRefs(source), collectLinkReferenceDefinitions(source))
+    }
+  }
+})

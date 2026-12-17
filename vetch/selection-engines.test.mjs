@@ -306,6 +306,47 @@ function footnoteCases(api, backend, control) {
   return out
 }
 
+// The same confirming-token guard applies to lists and indented code.
+// An ordered list can reopen even if the first line of a table is unchanged.
+function containerCases(api, backend, control) {
+  api.setDefaultConfig({ linkReferences: true, sanitizerBackend: backend })
+  const results = []
+  for (const head of ['1. one', '- one', '    one', '> one']) {
+    for (const method of ['update', 'finish']) {
+      const prefix = 'See **field** and *guide* here.\n\n' + head + '\n\n'
+      const host = document.body.appendChild(document.createElement('div'))
+      const renderer = new api.StreamingMarkdownRenderer(host)
+      renderer.update(prefix + '# outside\n')
+      const sel = getSelection()
+      const anchor = host.querySelector('em').firstChild
+      const focus = host.querySelector('strong').firstChild
+      sel.setBaseAndExtent(anchor, 4, focus, 1)
+      const observer = new MutationObserver(() => {})
+      observer.observe(host, { childList: true, characterData: true, subtree: true })
+      for (const tail of ['    more\n', '# outside\n', '\tmore\n', '', 'a|b\n- | -\n', 'a|b\n']) {
+        const source = prefix + tail
+        renderer[method](source)
+        const live = host.innerHTML
+        if (method === 'update') renderer.finish()
+        const expected = api.renderMarkdown(source)
+        const stale = host.querySelector('.stream-complete').innerHTML !== expected
+        const changed = observer.takeRecords().some(r => [anchor, focus].includes(r.target) ||
+          [...r.removedNodes].some(node => node.contains(anchor) || node.contains(focus)))
+        if ((!control && stale) || changed || !anchor.isConnected || !focus.isConnected ||
+            sel.anchorNode !== anchor || sel.focusNode !== focus || sel.direction !== 'backward' ||
+            sel.anchorOffset !== 4 || sel.focusOffset !== 1 || sel.toString() !== 'ield and guid') {
+          throw new Error('Container correction failed ' + JSON.stringify({ source, method, control, stale }))
+        }
+        results.push({ live, html: host.innerHTML, expected, stale })
+      }
+      observer.disconnect()
+      sel.removeAllRanges()
+      host.remove()
+    }
+  }
+  return results
+}
+
 // Independent controls use the same public entry and real native Selection.
 // Count writes so a redundant restoration of an unrelated range also fails.
 function controls(api, backend) {
@@ -387,6 +428,8 @@ const bundle = await build({
       'window.brackets = () => [control, ts, port].map((api, i) => bracketCases(api, dompurifyBackend, i !== 0))',
       'const footnoteCases = ' + footnoteCases.toString(),
       'window.notes = () => [control, ts, port].map((api, i) => footnoteCases(api, dompurifyBackend, i === 0))',
+      'const containerCases = ' + containerCases.toString(),
+      'window.containers = () => [control, ts, port].map((api, i) => containerCases(api, dompurifyBackend, i === 0))',
       'const controls = ' + controls.toString(),
       'window.check = () => [ts, port].map(api => controls(api, dompurifyBackend))',
       'window.run = () => [control, ts, port].map(api => exercise(api, dompurifyBackend, appLinkDecorator))',
@@ -450,6 +493,10 @@ for (const engine of [firefox, webkit, chromium]) {
         else assert.deepEqual(emittedNotes[i], frame)
       })
       t.diagnostic(notes.length + ' footnote frames, stale controls ' + notes.filter(f => f.stale).length)
+      const [prior, currentBlocks, emittedBlocks] = await page.evaluate(() => window.containers())
+      assert.deepEqual(emittedBlocks, currentBlocks)
+      assert.deepEqual(emittedBlocks.map(f => f.expected), prior.map(f => f.expected))
+      t.diagnostic(prior.length + ' container frames, stale controls ' + prior.filter(f => f.stale).length)
       const [tsChecks, portChecks] = await page.evaluate(() => window.check())
       assert.deepEqual(portChecks, tsChecks)
       t.diagnostic(JSON.stringify(portChecks))
