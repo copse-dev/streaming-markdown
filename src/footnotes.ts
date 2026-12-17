@@ -20,6 +20,7 @@
 import { dropTrailingNewline, stripFourColumnIndent } from './block-patterns.ts'
 import { escapeHtml } from './escape.ts'
 import { decodeEscapes, normalizeReferenceLabel } from './link-references.ts'
+import { pendingFootnote } from './stream-core.ts'
 import { activeConfig } from './config.ts'
 
 /**
@@ -283,16 +284,7 @@ export function footnoteRefLabelsIn(text: string): string[] {
  * literal and never holds.
  */
 export function footnoteHoldStart(s: string, mask: boolean[]): number {
-  if (!isFootnotesEnabled()) return s.length
-  for (let i = s.length - 2; i >= 0; i--) {
-    if (s[i] !== '[' || s[i + 1] !== '^' || mask[i]) continue
-    let backslashes = 0
-    for (let k = i - 1; k >= 0 && s[k] === '\\'; k--) backslashes++
-    if (backslashes % 2 === 1) continue // escaped `\[` is literal
-    // Forming while no `]` closed the label and no whitespace invalidated it.
-    return /[\s\]]/.test(s.slice(i + 2)) ? s.length : i
-  }
-  return s.length
+  return isFootnotesEnabled() ? pendingFootnote(s, mask) : s.length
 }
 
 /**

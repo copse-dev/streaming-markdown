@@ -35,6 +35,11 @@ delta. They cover both namespaces, duplicate labels and unpaired surrogates.
 The inline tests compare every start offset on short inputs, including
 backtick runs and lone surrogates. They also compare masks, pending holds,
 escape handling and rendered code. Long runs check the 16-bit boundary.
+For pending footnotes, set `VETCH_NATIVE_HOLD=1` with `npm run test:vetch`
+to include native Rust alongside the emitted step. Tests split every prefix
+under five masks and check the host gate both ways. The adapter replays the
+current snapshot because a closing code delimiter can change an earlier
+mask. Configuration, EOF and extension callbacks stay in the host.
 Reference-label tests cover bracket escape parity, UTF-16 edge cases and
 whitespace, bounded chunk seams, first-wins definitions and exact URLs.
 The payload tests compare both the definition and inline-link paths, including
@@ -377,6 +382,7 @@ theorem depends on them. Elaboration alone establishes no parser equivalence.
 - [x] Decide footnote continuation across tentative blank runs in Rust.
 - [x] Count indentation and strip four columns for code, footnotes, quotes and lists.
 - [x] Match closed and pending inline code delimiters in Rust.
+- [x] Track unfinished inline footnote references in Rust.
 - [x] Classify thematic breaks without changing setext or list precedence.
 - [x] Classify ordered and bullet list markers, including streaming prefixes.
 - [x] Recognize opening and closing backtick/tilde fences in Rust. The host

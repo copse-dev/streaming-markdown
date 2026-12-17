@@ -297,3 +297,15 @@ export function referenceGap(source: string, start: number) {
 export function collapseLabel(label: string): string {
   return label.replace(/\s+/g, ' ').trim()
 }
+
+export function pendingFootnote(s: string, mask: boolean[]): number {
+  for (let i = s.length - 2; i >= 0; i--) {
+    if (s[i] !== '[' || s[i + 1] !== '^' || mask[i]) continue
+    let backslashes = 0
+    for (let k = i - 1; k >= 0 && s[k] === '\\'; k--) backslashes++
+    if (backslashes % 2 === 1) continue // escaped `\[` is literal
+    // Forming while no `]` closed the label and no whitespace invalidated it.
+    return /[\s\]]/.test(s.slice(i + 2)) ? s.length : i
+  }
+  return s.length
+}
