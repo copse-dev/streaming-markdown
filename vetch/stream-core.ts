@@ -1,3 +1,4 @@
+import type { LabelShield } from './link-references.ts'
 import type { CodeSpanBoundary } from './inline-code-spans.ts'
 import type { BlockToken } from './block-tokenizer.ts'
 import { canExtendAcrossBlank, endsWithBlankLine } from './boundary-input.ts'
@@ -160,24 +161,34 @@ export function readListMarker(line: string) {
 // synchronous and callback-free; only the bytes written for this label count.
 const referenceBytes = new Uint8Array(384)
 
-/** Only ASCII escapes and brackets matter; the original label stays in JS. */
+// Zero initial depth asks for any unescaped bracket in raw label content.
 export function hasUnescapedBrackets(raw: string): boolean {
-  if (!raw.includes('[') && !raw.includes(']')) return false
-  if (!raw.includes('\\')) return true
-  if (raw.length <= referenceBytes.length / 3) {
-    const { written } = encoder.encodeInto(raw, referenceBytes)
-    return scanReferenceBrackets(referenceBytes, written, false) === 1
-  }
-  let escaped = false
-  for (let i = 0; i < raw.length; i += 65536) {
-    const bytes = encoder.encode(raw.slice(i, i + 65536))
-    const scan = scanReferenceBrackets(bytes, bytes.length, escaped)
-    if (scan === 1) return true
-    escaped = scan === 2
-  }
-  return false
+  return !!bracketEnd(raw, 0, undefined, 0)
 }
 
+// Feed disjoint windows, carrying nesting and escape state across each seam.
+// Ranges supplied by the inline host are sorted. Mask their syntax without
+// moving any offsets, including when a range straddles two windows.
+export function bracketEnd(source: string, start: number, shields: LabelShield[] = [], depth = 1): number {
+  let escaped = false
+  let cursor = 0
+  const size = 64
+  while (start < source.length) {
+    const bytes = linkWindow(source, start, size)
+    for (; cursor < shields.length; cursor++) {
+      const range = shields[cursor]!
+      if (range.start >= start + size) break
+      if (range.end > start) bytes.fill(0, Math.max(0, range.start - start), range.end - start)
+      if (range.end > start + size) break
+    }
+    const result = scanReferenceBrackets(bytes, depth, escaped)
+    if (result.end) return start + result.end
+    depth = result.depth
+    escaped = result.escaped
+    start += size
+  }
+  return 0
+}
 
 /** Rust decides delimiter width and validity. Keep only the host's exact
  * ECMAScript whitespace mapping and original UTF-16 slicing here. */
@@ -192,7 +203,7 @@ export function classifyFence(line: string): { start: number; width: number; clo
   return result.width ? result : null
 }
 
-// Share the short, callback-free projection across both scanners. Preserve
+// Share the short, callback-free projection across link scanners. Preserve
 // UTF-16 offsets and keep non-ASCII units distinct from ASCII delimiters.
 function linkWindow(source: string, start: number, size: number): Uint8Array {
   const n = Math.min(size, source.length - start)

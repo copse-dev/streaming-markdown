@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
+import { resolve } from 'node:path'
 import test from 'node:test'
+import { pathToFileURL } from 'node:url'
 import * as baseline from '../dist/link-references.js'
 import * as port from './target/package/dist/link-references.js'
 import { scanReferenceBrackets } from './generated/core.mjs'
@@ -27,8 +29,9 @@ test('reference labels preserve escape parity and ECMAScript whitespace', (t) =>
   assert.throws(() => scanReferenceBrackets([], 0, false), TypeError)
   assert.throws(() => scanReferenceBrackets(Uint8Array.of(91), 1, 1), TypeError)
   const scratch = Uint8Array.of(97, 91)
-  assert.equal(scanReferenceBrackets(scratch, 1, false), 0)
-  assert.equal(scanReferenceBrackets(scratch, 3, false), 3)
+  assert.throws(() => scanReferenceBrackets(scratch, -1, false), RangeError)
+  assert.deepEqual(scanReferenceBrackets(scratch, 1, false), { end: 0, depth: 2, escaped: false })
+  assert.equal(scanReferenceBrackets(scratch, 0, false).end, 2)
   const escaped = 'ó'.repeat(122) + '\\['
   check(escaped + ']')
   check(escaped)
@@ -49,4 +52,38 @@ test('definition labels and resolved URLs match across the shared parser boundar
 [id]: <https://example.test/a> "continued title"`
   assert.deepEqual(port.parseLinkReferenceDefinitions(source), baseline.parseLinkReferenceDefinitions(source))
   assert.equal(port.parseLinkReferenceDefinitions(source).size, 3)
+})
+
+test('balanced label boundaries match the original at every escape and window seam', async t => {
+  const ref = name => import(pathToFileURL(resolve(process.env.VETCH_REFERENCE_DIST || 'dist', name + '.js')))
+  const original = await ref('link-references')
+  const inline = await ref('inline-links')
+  const emitted = await import('./target/package/dist/inline-links.js')
+  const current = await import('../dist/inline-links.js')
+  let count = 0
+  function check(body) {
+    const text = '😀[' + body
+    const expected = original.parseBracketedLabel(text, 2)
+    for (const parser of [baseline, port]) assert.deepEqual(parser.parseBracketedLabel(text, 2), expected)
+    count++
+  }
+  function walk(body, remaining) {
+    check(body)
+    if (remaining) for (const c of ['[', ']', '\\', 'x', '😀', '\udc5d']) walk(body + c, remaining - 1)
+  }
+  walk('', 5)
+  for (const n of [0, 1, 62, 63, 64, 65, 126, 127, 128, 129, 65535]) {
+    const pad = 'a'.repeat(n)
+    for (const tail of ['\\]]', '\\\\[]]', '[\\[]]', '😀]', '\ud85b\\\udc5d]', '[[x]y]', '\\\n]', '[]\\']) {
+      for (let i = 0; i <= tail.length; i++) check(pad + tail.slice(0, i))
+    }
+    for (const shield of ['<code>]' + '['.repeat(130) + '</code>', '<a href="]">[</a>', '<img alt="]" />']) {
+      const text = 'P [' + pad + shield + 'x](url)'
+      const expected = inline.linkOrImageEndAt(text, 2)
+      assert.equal(current.linkOrImageEndAt(text, 2), expected)
+      assert.equal(emitted.linkOrImageEndAt(text, 2), expected)
+    }
+  }
+  check('['.repeat(65536) + ']'.repeat(65537))
+  t.diagnostic(count + ' balanced-label comparisons per build and 33 opaque inline cases')
 })

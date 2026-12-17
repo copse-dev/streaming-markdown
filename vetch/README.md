@@ -127,6 +127,13 @@ three formatted label texts. Separate cases check forward selections,
 cross-paragraph selections, carets, plain text and zero selection writes
 for unrelated selections, empty selections and changed labels.
 
+An additional 457 frames select backward from a code span containing a
+literal `]` into emphasis nested in bold. Each UTF-16 prefix of a late
+definition gets both an update and a finish. The cases split escaped
+brackets, surrogate pairs and CRLF, then change the destination, rewind
+and finish twice. They check Text identity and writes independently of
+the static and live output comparisons.
+
 ### Independent TypeScript comparison
 
 To run the comparisons against an independent build, set
@@ -175,6 +182,25 @@ This runs native Rust tests and compares the generated module, TypeScript
 declarations and scalar runtime byte for byte. Omit `-- --check` to update
 the checked-in artifacts after a Rust change. Run the comparison above again.
 These are executable checks. This integration has no end-to-end Lean proof.
+
+### Optional Lean check for the bracket loop
+
+With Lean 4.36.0 on PATH, run `node vetch/check-brackets.mjs` after the
+regeneration check. It extracts the complete emitted
+`$rust_scan_reference_brackets` function and loads it with `include_str`.
+`Brackets.lean` defines a small program with a printer and interpreter.
+The kernel checks that the printer reproduces the extracted text exactly
+and that interpreting this program agrees with a recursive specification
+on every finite input list, initial depth and escape flag. This includes
+the first matching delimiter, unfinished input and checked depth overflow.
+
+The theorem assumes valid arguments after the guards, stable bytes, exact
+integer operations within u32 bounds and the specified scalar helpers.
+The JS engine, Rust extraction, host projection, chunk assembly and DOM
+behavior remain outside it. The negative check changes the escape test
+from 92 to 90 in a disposable copy. The mutated JS closes at offset two
+on bytes `[92, 93]` at depth one with no pending escape. The original
+stays open, and the mutated function fails the kernel's text equality.
 
 ## State and limits
 
@@ -237,12 +263,15 @@ These are executable checks. This integration has no end-to-end Lean proof.
   and builds a detached Map in source order. Each view copies all sealed
   rows and quotes the suffix keys. Normalization, token collection and
   deduplication within the suffix remain TypeScript.
-* Link-reference label validation leaves JavaScript's whitespace rule and
-  all returned text unchanged. Rust decides only whether a bracket is
-  unescaped, carrying one bit across bounded 65,536-code-unit chunks. UTF-8
-  bytes for non-ASCII characters cannot become an escape or bracket.
-  Short candidates reuse a private buffer and pass the exact bytes written;
-  unused buffer contents are ignored.
+* Rust balances bracketed labels in references, inline links and images.
+  Depth one starts after the opener. Depth zero checks raw label content
+  for either unescaped bracket. Each disjoint window carries at most 64
+  UTF-16 units. The scanner returns the exclusive end relative to that
+  window, or zero with the next depth and pending escape flag. The host
+  passes a byte per unit using the same projection as destinations. It
+  masks rendered code, autolink and image ranges only on the inline route.
+  The sorted range cursor advances once per range. The original JS string
+  supplies the returned text and JavaScript keeps the whitespace rule.
 * Rust scans the destination and title boundaries for reference definitions
   and inline links. A zero end is invalid unless the scanner requests a
   longer prefix. The host starts with up to 64 UTF-16 units and doubles
@@ -290,7 +319,7 @@ These are executable checks. This integration has no end-to-end Lean proof.
       decoding and rendering.
 - [ ] Move remaining block and inline tokenization and token classification into Rust.
 - [x] Check provisional labels against the sealed indexes in Rust without mutation.
-- [x] Check reference-label bracket escapes with the emitted scanner.
+- [x] Balance nested labels and carry escape state in the emitted scanner.
 - [x] Scan reference and inline destinations and titles with the emitted parser.
 - [x] Scan reference whitespace and title rollback boundaries in Rust.
 - [ ] Move remaining definition parsing, normalization, within-suffix deduplication and payload storage.
