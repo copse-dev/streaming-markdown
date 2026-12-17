@@ -4,7 +4,7 @@ import { pathToFileURL } from 'node:url'
 import test from 'node:test'
 import * as port from './target/package/dist/link-references.js'
 import { setDefaultConfig } from './target/package/dist/config.js'
-import { payloadEnd } from './generated/core.mjs'
+import { payloadEnd, referenceGapBytes } from './generated/core.mjs'
 
 const reference = process.env.VETCH_REFERENCE_DIST || 'dist'
 const source = name => import(pathToFileURL(resolve(reference, name + '.js')).href)
@@ -83,4 +83,36 @@ test('the emitted parser distinguishes incomplete windows from actual EOF', () =
   assert.throws(() => payloadEnd([], false, true), TypeError)
   assert.throws(() => payloadEnd(raw, 1, true), TypeError)
   assert.throws(() => payloadEnd(raw, false, 0), TypeError)
+})
+
+test('reference gaps distinguish a projected edge from a clean definition end', () => {
+  const bytes = new TextEncoder().encode(' \t\n  ')
+  assert.deepEqual(referenceGapBytes(bytes, false), { width: 5, line: 3, more: true })
+  assert.deepEqual(referenceGapBytes(bytes, true), { width: 5, line: 3, more: false })
+  assert.throws(() => referenceGapBytes([], true), TypeError)
+  assert.throws(() => referenceGapBytes(bytes, 1), TypeError)
+})
+
+test('a dirty next line keeps the destination while a dirty same line rejects it', async t => {
+  let checks = 0
+  for (const width of [0, 1, 63, 64, 65, 127, 128, 129, 65537]) {
+    const spaces = ' '.repeat(width)
+    for (const gap of [spaces, '\t' + spaces, spaces + '\n\t', '\n' + spaces,
+      spaces + '\n \n', spaces + '\r\n', spaces + '\u0120', spaces + '\ud820']) {
+      for (const tail of ['"title"', '(title) junk', "'unfinished", '"x" \t\nnext', '']) {
+        for (const input of ['[g]:' + gap + '/one ' + tail, '[g]: /one' + gap + tail,
+          '[g]: /one "t"' + gap + tail]) {
+          const def = '😀\n' + input
+          assert.deepEqual(port.parseLinkReferenceDefinitionAt(def, 3),
+            original.parseLinkReferenceDefinitionAt(def, 3))
+          checks++
+        }
+        const inline = '[/](/one' + gap + tail + ')'
+        assert.deepEqual(port.parseInlineLinkDestination(inline, 3),
+          original.parseInlineLinkDestination(inline, 3))
+        checks++
+      }
+    }
+  }
+  t.diagnostic(checks + ' whitespace, encoding, EOF and projection comparisons')
 })

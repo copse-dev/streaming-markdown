@@ -3,7 +3,7 @@ import type { BlockToken } from './block-tokenizer.ts'
 import { canExtendAcrossBlank, endsWithBlankLine } from './boundary-input.ts'
 import type { DefinitionIndex, DefinitionState } from './definition-index.ts'
 
-import { classifyFenceBytes, advance, codeSpan, definitions, definitionSlot, indent, listMarker, payloadEnd, safePrefix, scanReferenceBrackets, thematicBreak } from './generated/core.mjs'
+import { classifyFenceBytes, advance, codeSpan, definitions, definitionSlot, indent, listMarker, payloadEnd, referenceGapBytes, safePrefix, scanReferenceBrackets, thematicBreak } from './generated/core.mjs'
 
 const encoder = new TextEncoder()
 
@@ -124,9 +124,14 @@ export function createCodeSpanScanner(text: string) {
   }
 }
 
-export function isThematicBreak(line: string): boolean {
+function markerStart(line: string): number {
   let i = 0
-  while (i < 3 && line.charCodeAt(i) === 32) i++
+  while (i < 3 && line[i] === ' ') i++
+  return i
+}
+
+export function isThematicBreak(line: string): boolean {
+  const i = markerStart(line)
   const first = line.charCodeAt(i)
   return (first === 45 || first === 42 || first === 95)
     && thematicBreak(encoder.encode(line.slice(i)))
@@ -140,9 +145,7 @@ let lastMarker: Readonly<ReturnType<typeof listMarker>> | undefined
 
 export function readListMarker(line: string) {
   if (lastMarker && line.startsWith(markerPrefix)) return lastMarker
-  let i = 0
-  while (i < 3 && line.charCodeAt(i) === 32) i++
-  const first = line.charCodeAt(i)
+  const first = line.charCodeAt(markerStart(line))
   if (!(first >= 48 && first <= 57 || first === 45 || first === 42 || first === 43)) return null
   const result = listMarker(encoder.encode(line.slice(0, 14)))
   if (!result.end) return null
@@ -179,8 +182,7 @@ export function hasUnescapedBrackets(raw: string): boolean {
 /** Rust decides delimiter width and validity. Keep only the host's exact
  * ECMAScript whitespace mapping and original UTF-16 slicing here. */
 export function classifyFence(line: string): { start: number; width: number; closing: boolean } | null {
-  let start = 0
-  while (start < 3 && line[start] === ' ') start++
+  const start = markerStart(line)
   const marker = line[start]
   if ((marker !== '`' && marker !== '~') || line[start + 1] !== marker || line[start + 2] !== marker) {
     return null
@@ -190,17 +192,29 @@ export function classifyFence(line: string): { start: number; width: number; clo
   return result.width ? result : null
 }
 
-/** Grow only for an open token. Never project the entire remaining document
- * for each short link. Clamping keeps UTF-16 offsets and ASCII distinct. */
+// Share the short, callback-free projection across both scanners. Preserve
+// UTF-16 offsets and keep non-ASCII units distinct from ASCII delimiters.
+function linkWindow(source: string, start: number, size: number): Uint8Array {
+  const n = Math.min(size, source.length - start)
+  const bytes = n <= referenceBytes.length ? referenceBytes.subarray(0, n) : new Uint8Array(n)
+  for (let i = 0; i < n; i++) {
+    const c = source.charCodeAt(start + i)
+    bytes[i] = c === 0x2028 || c === 0x2029 ? 13 : Math.min(c, 255)
+  }
+  return bytes
+}
+
+/** Grow only for an open token, never for the rest of the document. */
 export function linkPayloadEnd(source: string, start: number, title: boolean): number | null {
-  const remaining = source.length - start
   for (let size = 64; ; size *= 2) {
-    const units = new Uint8ClampedArray(Math.min(size, remaining))
-    for (let i = 0; i < units.length; i++) {
-      const c = source.charCodeAt(start + i)
-      units[i] = c === 0x2028 || c === 0x2029 ? 13 : c
-    }
-    const { end, more } = payloadEnd(new Uint8Array(units.buffer), title, size >= remaining)
+    const { end, more } = payloadEnd(linkWindow(source, start, size), title, start + size >= source.length)
     if (!more) return end ? start + end : null
+  }
+}
+
+export function referenceGap(source: string, start: number) {
+  for (let size = 64; ; size *= 2) {
+    const { width, line, more } = referenceGapBytes(linkWindow(source, start, size), start + size >= source.length)
+    if (!more) return { end: start + width, line: line || start === source.length ? start + line : null }
   }
 }
