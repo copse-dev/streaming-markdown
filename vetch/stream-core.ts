@@ -4,7 +4,8 @@ import type { BlockToken } from './block-tokenizer.ts'
 import { canExtendAcrossBlank, endsWithBlankLine } from './boundary-input.ts'
 import type { DefinitionIndex, DefinitionState } from './definition-index.ts'
 
-import { classifyFenceBytes, advance, codeSpan, definitions, definitionSlot, holdStep, indent, labelStep, listMarker, payloadEnd, referenceGapBytes, safePrefix, scanReferenceBrackets, thematicBreak } from './generated/core.mjs'
+import { renderOwner } from './config.ts'
+import { classifyFenceBytes, advance, codeSpan, definitions, definitionSlot, holdLive, holdOpen, indent, labelStep, listMarker, payloadEnd, referenceGapBytes, safePrefix, scanReferenceBrackets, thematicBreak } from './generated/core.mjs'
 
 export { footnoteEnd } from './generated/core.mjs'
 
@@ -249,15 +250,33 @@ export function collapseLabel(label: string): string {
   return key + label.slice(start)
 }
 
-// Recompute from this snapshot. Even an unchanged prefix can acquire
-// a different code-span mask when a closing delimiter arrives.
+// Resolve candidates right to left against this mask. Only the last eligible
+// opener matters. Earlier ones are released by the same closing unit.
+// Weak keys scope the checked suffix to the current renderer.
+const checked = new WeakMap<object, string>()
 export function pendingFootnote(s: string, mask: boolean[]): number {
-  if (!s.includes('[^')) return s.length
-  let latest = 0
-  let eligible = false
-  let odd = false
-  for (let i = 0; i < s.length; i++) {
-    ;({ latest, eligible, odd } = holdStep(s.charCodeAt(i), i, !!mask[i], latest, eligible, odd))
+  // The first search skips plain text and avoids a backward walk of
+  // the entire label for a single opener. Two "[^"s cannot overlap.
+  let at = s.indexOf('[^')
+  if (at < 0) return s.length
+  if (s.includes('[^', at + 2)) at = s.lastIndexOf('[^')
+  for (;;) {
+    let start = at
+    while (start && s.charCodeAt(start - 1) === 92) start--
+    if (holdOpen(!!mask[at], at - start)) break
+    if (!at || (at = s.lastIndexOf('[^', at - 1)) < 0) return s.length
   }
-  return latest ? latest - 1 : s.length
+  // This prefix carries only the absence of a release. It is independent
+  // of the selected opener, its offset, masks and preceding slash parity.
+  const tail = s.slice(at + 2)
+  const previous = (renderOwner && checked.get(renderOwner)) || ''
+  // Leave the last unit for the transition on rewinds and in-place
+  // corrections. Appends resume exactly at the checked cursor.
+  let i = Math.min(previous.length, Math.max(0, tail.length - 1))
+  if (previous.slice(0, i) !== tail.slice(0, i)) i = 0
+  while (i < tail.length && holdLive(tail.charCodeAt(i))) i++
+  // A single unit is always rechecked on repeat. Avoid displacing a
+  // longer witness with a short alternative exposed by a mask change.
+  if (renderOwner && i > 1) checked.set(renderOwner, tail.slice(0, i))
+  return i === tail.length ? at : s.length
 }

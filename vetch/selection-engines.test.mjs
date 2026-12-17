@@ -340,7 +340,7 @@ function pendingFootnoteCases(api, backend) {
     const [p, suffix] = host.querySelectorAll('p')
     const anchor = p.querySelector('em').firstChild
     const focus = p.querySelector('strong').firstChild
-    const stable = [anchor, focus, suffix.firstChild, host.querySelector('h1').firstChild]
+    const stable = [anchor, focus, p.firstChild, p.querySelector('strong').nextSibling, suffix.firstChild, host.querySelector('h1').firstChild]
     const sel = getSelection()
     sel.setBaseAndExtent(anchor, 4, focus, 1)
     const observer = new MutationObserver(() => {})
@@ -376,6 +376,15 @@ function pendingFootnoteCases(api, backend) {
       frame('update', tail)
     }
     frame('finish', '[^a]')
+    // Same visible prefix with a newly masked inner opener, a closing
+    // delimiter, a corrected run of slashes and a definition at EOF.
+    const long = '[^' + 'a'.repeat(4096)
+    for (const tail of [long, long + 'b', long + ']', long + '\u00a0', long.slice(0, -1),
+      long + '\x60[^inner', long + '\x60[^inner\x60', long + '\x60[^inner', long + '\\[^inner',
+      long + '\\\\[^inner', long + '\\\\[^inner]', '[^a]', '[^a]\n\n[^a]: final']) {
+      frame('update', tail)
+    }
+    frame('finish', '[^a]\n\n[^a]: final')
     observer.disconnect()
     sel.removeAllRanges()
     host.remove()

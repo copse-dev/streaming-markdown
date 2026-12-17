@@ -36,10 +36,20 @@ The inline tests compare every start offset on short inputs, including
 backtick runs and lone surrogates. They also compare masks, pending holds,
 escape handling and rendered code. Long runs check the 16-bit boundary.
 For pending footnotes, set `VETCH_NATIVE_HOLD=1` with `npm run test:vetch`
-to include native Rust alongside the emitted step. Tests split every prefix
-under five masks and check the host gate both ways. The adapter replays the
-current snapshot because a closing code delimiter can change an earlier
-mask. Configuration, EOF and extension callbacks stay in the host.
+to compare the native forward fold, Rust predicates, emitted adapter and
+shipping scanner. Tests split every prefix under five masks and both gates.
+At each update the adapter finds literal candidates again. Rust checks the
+current opener mask and backslash parity. Only the last eligible opener
+matters because a later release also invalidates every earlier one.
+A weak key for the current render owner remembers one checked label prefix.
+The adapter compares UTF-16 units exactly before resuming. A mismatch starts
+at the selected opener's label. Configuration, EOF and callbacks stay in the
+host. Literal search and prefix comparison can still cost linear time.
+
+For scanner timings, set `VETCH_REFERENCE_DIST` to shipping `dist` and
+`VETCH_PREVIOUS_DIST` to the staged `dist` from #332. Then run
+`node vetch/bench-pending-footnote.mjs` after building both local entries.
+
 Reference-label tests cover bracket escape parity, UTF-16 edge cases and
 whitespace, bounded chunk seams, first-wins definitions and exact URLs.
 The payload tests compare both the definition and inline-link paths, including

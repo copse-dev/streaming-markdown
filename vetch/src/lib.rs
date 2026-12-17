@@ -18,7 +18,7 @@ pub use definitions::{definition_slot, definitions};
 pub use fence::classify_fence;
 pub use footnote::footnote_end;
 pub use gap::reference_gap;
-pub use hold::hold_step;
+pub use hold::{hold_live, hold_open, hold_step};
 pub use indent::indent;
 pub use list_marker::list_marker;
 pub use normalization::label_step;

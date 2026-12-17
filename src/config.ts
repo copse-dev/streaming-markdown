@@ -212,6 +212,9 @@ export interface MarkdownConfig {
 // duration of its synchronous pass and restores it.
 let baseDefaults: MarkdownConfig = {}
 let active: MarkdownConfig = baseDefaults
+// Identity of the current caller, separate from the merged settings.
+// A streaming renderer reuses its private options across updates.
+export let renderOwner: MarkdownConfig | undefined
 // Depth of nested `withConfig` scopes. Guards `setDefaultConfig`: mutating the
 // process defaults mid-render would clobber the running render's merged config,
 // and the scope's `finally` would then restore a stale snapshot — silently
@@ -266,12 +269,15 @@ export function setDefaultConfig(config: MarkdownConfig): void {
  */
 export function withConfig<T>(config: MarkdownConfig, fn: () => T): T {
   const previous = active
+  const parent = renderOwner
   active = { ...previous, ...config }
+  renderOwner = config
   scopeDepth++
   try {
     return fn()
   } finally {
     scopeDepth--
+    renderOwner = parent
     active = previous
   }
 }

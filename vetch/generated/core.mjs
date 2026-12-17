@@ -371,6 +371,25 @@ function $rust_reference_gap(input, eof) {
   return { width: width, line: line, more: more };
 }
 
+function $rust_hold_open(masked, slashes) {
+  $bool(masked);
+  $u32(slashes);
+  let v0;
+  if (!(masked)) {
+    return ($u32_rem(slashes, 2)) === 0;
+  }
+  return false;
+}
+
+function $rust_hold_live(unit) {
+  $u32(unit);
+  let v0;
+  if (!(unit !== 93)) {
+    return false;
+  }
+  return ($rust_label_step(0, unit)) !== 0;
+}
+
 function $rust_hold_step(unit, at, masked, latest, eligible, odd) {
   $u32(unit);
   $u32(at);
@@ -378,25 +397,22 @@ function $rust_hold_step(unit, at, masked, latest, eligible, odd) {
   $u32(latest);
   $bool(eligible);
   $bool(odd);
-  let v0, next_eligible, next_odd, v9;
+  let v0, next_eligible, next_odd, v10, v11, v18;
   next_eligible = false;
   next_odd = false;
   switch (unit) {
     case 91: {
-      if (masked) {
-        v9 = false;
+      v10 = masked;
+      if (odd) {
+        v11 = 1;
       } else {
-        v9 = !(odd);
+        v11 = 0;
       }
-      next_eligible = v9;
+      next_eligible = ($rust_hold_open(v10, v11));
       break;
     }
     case 92: {
       next_odd = !(odd);
-      break;
-    }
-    case 93: {
-      latest = 0;
       break;
     }
     case 94: {
@@ -407,7 +423,8 @@ function $rust_hold_step(unit, at, masked, latest, eligible, odd) {
     }
     default: {
       if (latest !== 0) {
-        if (($rust_label_step(0, unit)) === 0) {
+        v18 = $rust_hold_live(unit);
+        if (!(v18)) {
           latest = 0;
         }
       }
@@ -821,4 +838,4 @@ function $rust_thematic_break(line) {
   return false;
 }
 
-export { $rust_advance as advance, $rust_safe_prefix as safePrefix, $rust_code_span as codeSpan, $rust_definitions as definitions, $rust_definition_slot as definitionSlot, $rust_classify_fence as classifyFenceBytes, $rust_footnote_end as footnoteEnd, $rust_reference_gap as referenceGapBytes, $rust_hold_step as holdStep, $rust_indent as indent, $rust_list_marker as listMarker, $rust_label_step as labelStep, $rust_payload_end as payloadEnd, $rust_scan_reference_brackets as scanReferenceBrackets, $rust_thematic_break as thematicBreak };
+export { $rust_advance as advance, $rust_safe_prefix as safePrefix, $rust_code_span as codeSpan, $rust_definitions as definitions, $rust_definition_slot as definitionSlot, $rust_classify_fence as classifyFenceBytes, $rust_footnote_end as footnoteEnd, $rust_reference_gap as referenceGapBytes, $rust_hold_open as holdOpen, $rust_hold_live as holdLive, $rust_hold_step as holdStep, $rust_indent as indent, $rust_list_marker as listMarker, $rust_label_step as labelStep, $rust_payload_end as payloadEnd, $rust_scan_reference_brackets as scanReferenceBrackets, $rust_thematic_break as thematicBreak };
