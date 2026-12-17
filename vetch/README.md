@@ -276,8 +276,12 @@ This check uses only a successful extraction rooted at the bracket scanner.
   through tentative blanks, advances through an indented continuation,
   and accepts lazy text only with no intervening blank. Zero stops the
   scan. TypeScript classifies each line, slices content and builds tokens.
-  A sealed note followed by blanks depends on the line that confirmed the
-  break. Both builds now guard this line on rewrites without sealing it.
+  Each sealed block that can extend across blanks depends on the token
+  that confirmed the break. Both builds guard this first forming token on
+  rewrites without sealing it. The entire token matters because removing
+  a table separator alone can reopen an ordered list. A change to any part
+  of that token can now trigger a conservative scanner reset. Append-only
+  snapshots keep the same offsets and use one prefix comparison.
   The browser test retains a shipping counterexample. Replacing three
   spaces before outside text with a tab can leave that text in a separate
   code block at finish. In that frame the oracle is the shipping build's

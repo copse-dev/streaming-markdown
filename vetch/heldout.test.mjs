@@ -95,3 +95,43 @@ test('shared interrupts retain list, quote, table and definition precedence', t 
   }
   t.diagnostic(frames + ' interrupt frames')
 })
+
+test('replacing a confirming block can reopen a container across blanks', t => {
+  let frames = 0
+  function compare(prefix, before, after) {
+    const ts = new Reference()
+    const port = new Port()
+    ts.advance(prefix + before)
+    port.advance(prefix + before)
+    const source = prefix + after
+    const result = port.advance(source)
+    assert.deepEqual(result, ts.advance(source), source)
+    assert.deepEqual(result.tokens, tokenizeBlocks(source), source)
+    frames++
+  }
+  const heads = ['[^a]: one', '- one', '1. one', '> one', '    one']
+  for (const head of [...heads, '*one*']) {
+    for (const gap of ['\n\n', '\r\n \t\r\n', '\n\n\n']) {
+      for (const before of ['# outside\n', 'outside\n', '   outside\n', '> outside\n', '---\n']) {
+        for (const after of ['    more\n', '\tmore\n', '\n    more\n', '  more\n',
+          '> more\n', '- more\n', '1. more\n', '']) {
+          compare(head + gap, before, after)
+        }
+      }
+    }
+  }
+  for (const head of heads) {
+    for (const gap of ['\n\n', '\n\n\n']) {
+      for (const kept of ['a|b\n', '| a | b |\n', '[a]:\n', '[a]: /\n',
+        '[a]:\n <dest>\n', '> abc\n', 'a\n', '\tinner\n']) {
+        for (const before of ['- | -\n', '|---|---|\n', '  <dest>\n', '  /x\n', '    more\n', '# more\n']) {
+          for (const after of ['', 'outside\n', '    more\n', '---\n', 'more\n\nnext\n']) {
+            compare(head + gap + kept, before, after)
+          }
+        }
+      }
+    }
+  }
+  assert.equal(frames, 3120)
+  t.diagnostic(frames + ' container rewrites')
+})
