@@ -69,8 +69,9 @@ endpoints during that move, so the adapter restores the original anchor and
 focus in their original order. One formatted label is supported when its
 contents are already complete sibling nodes between the bracket text nodes
 and match the sanitized link children exactly. The same nodes move back on
-rewind. Href-only corrections with identical rendered contents reuse the
-existing link even on engines without atomic movement.
+rewind. Corrections to href or title reuse the existing link if the rendered
+contents and all other attribute values match. This works without atomic
+movement. A change in host routing attributes still replaces the link.
 
 For multiple links, partial text at the edges of a formatted label, or
 reparenting without native atomic movement, the positional reconciliation
@@ -95,11 +96,21 @@ the intervening text and both formatting elements. One example starts with
 the original paragraph, finish, append the definition with a newline and
 finish twice. Repeat with the link at either or both paragraph edges.
 
-Every engine must retain both endpoints on href corrections and match the
-reference output, including the static render at every finish. On WebKit
-26.5 the first resolution at finish loses both nodes because the engine
-lacks `moveBefore`. The test runs all frames and reports that remaining
-reparenting failure as a TODO. There is no remove-and-reinsert shim.
+The late-title cases start with
+`# Fixed\n\nSee [**field** and *guide*][g].\n\nAfter.\n\n[g]: https://example.org/a\n`.
+They cover neutral and workspace decoration, both with the default sanitizer
+(which drops title) and a host explicitly allowing title. The heading and
+suffix paragraph must retain their text and element identities at every step.
+A mutation observer also rejects removal or rewriting of those text nodes.
+
+All 392 frames compare serialized DOM and visible text to the control.
+Every finish also compares to static output. The 28 title correction frames
+and 16 href edits require both original endpoints on every engine.
+Appending ` \t"guide 😀 &amp; more"` one UTF-16 unit at a time temporarily
+withdraws the link at the closing quote, before a terminating newline.
+Finish resolves it again. WebKit 27.2 lacks `moveBefore` and loses selection
+when the label must change parents. The test reports this as a TODO after
+checking all frames, without selecting the new text or skipping later frames.
 
 ### Independent TypeScript comparison
 
@@ -223,9 +234,15 @@ These are executable checks. This integration has no end-to-end Lean proof.
   on demand. Total projection work is linear in the token length plus
   the initial window. A clamped byte per unit preserves ASCII delimiters.
   U+2028 and U+2029 map to CR for JavaScript's escaped title rule. Only the
-  original string is sliced. Escape decoding, entity callbacks, whitespace
-  gaps, line-tail acceptance and title fallback on a separate line stay
-  in TypeScript. The bare destination EOF rule follows the shipping parser,
+  original string is sliced. Windows up to 384 units reuse a private buffer
+  during synchronous calls. No callback runs with a borrowed window.
+* Rust scans gaps before a reference destination and before a possible
+  title. It returns both the gap width (at most one LF) and the first clean
+  line end. A zero line means a dirty tail except for empty input at EOF.
+  A window ending inside whitespace requests more input. This lets the
+  host keep the destination on a malformed next-line title but reject a
+  dirty same-line title. Escape decoding, entity callbacks and inline
+  padding remain in TypeScript. The bare destination EOF rule follows the shipping parser,
   including open parentheses that would fail with trailing whitespace.
 
 ## Related work
@@ -260,6 +277,7 @@ These are executable checks. This integration has no end-to-end Lean proof.
 - [x] Check provisional labels against the sealed indexes in Rust without mutation.
 - [x] Check reference-label bracket escapes with the emitted scanner.
 - [x] Scan reference and inline destinations and titles with the emitted parser.
+- [x] Scan reference whitespace and title rollback boundaries in Rust.
 - [ ] Move remaining definition parsing, normalization, within-suffix deduplication and payload storage.
 - [ ] Port string rendering and escaping with the same conformance baselines.
 - [ ] Emit typed DOM updates. Keep DOM lifecycle, React and callback execution in host adapters.

@@ -118,3 +118,41 @@ it('keeps both original endpoints on href edits without requiring atomic moves',
     host.remove()
   }
 })
+
+it('keeps a selected label through a late title but replaces changed host decoration', () => {
+  const host = document.body.appendChild(document.createElement('div'))
+  const selection = document.getSelection()!
+  const renderer = new StreamingMarkdownRenderer(host, {
+    sanitizeExtension: { allowedAttr: ['title'] },
+    linkDecorator: ({ href, title }) =>
+      (href === '/two' ? ' target="_blank"' : '') + (title ? ' title="chapter"' : ''),
+  })
+  const intro = '# Fixed\n\nRead [guide][g].\n\nAfter.\n\n[g]: '
+  try {
+    renderer.update(intro + '/one\n')
+    const link = host.querySelector('a')!
+    const label = link.firstChild!
+    selection.setBaseAndExtent(label, 4, label, 1)
+    for (const [tail, title] of [
+      ['/one\n  "chapter"\n', 'chapter'],
+      ['/one\n  "chapter" junk\n', null],
+      ['/one "chapter"', 'chapter'],
+    ] as const) {
+      renderer.finish(intro + tail)
+      assert.equal(host.querySelector('a'), link)
+      assert.equal(link.getAttribute('title'), title)
+      assert.equal(link.firstChild, label)
+      assert.equal(selection.anchorNode, label)
+      assert.equal(selection.focusNode, label)
+      assert.equal(selection.anchorOffset, 4)
+      assert.equal(selection.focusOffset, 1)
+      assert.equal(selection.toString(), 'uid')
+    }
+    renderer.finish(intro + '/two')
+    assert.notEqual(host.querySelector('a'), link)
+    assert.equal(host.querySelector('a')!.getAttribute('target'), '_blank')
+  } finally {
+    selection.removeAllRanges()
+    host.remove()
+  }
+})

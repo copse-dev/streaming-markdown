@@ -22,14 +22,11 @@ const ELEMENT_NODE = 1
 const COMMENT_NODE = 8
 
 function attributesEqual(a: Element, b: Element): boolean {
-  const aAttrs = a.attributes
-  const bAttrs = b.attributes
-  if (aAttrs.length !== bAttrs.length) return false
-  for (let i = 0; i < aAttrs.length; i++) {
-    const aAttr = aAttrs[i]
-    const bAttr = bAttrs[i]
-    if (!aAttr || !bAttr) return false
-    if (aAttr.name !== bAttr.name || aAttr.value !== bAttr.value) return false
+  if (a.attributes.length !== b.attributes.length) return false
+  let i = 0
+  for (const attr of a.attributes) {
+    const other = b.attributes[i++]!
+    if (attr.name !== other.name || attr.value !== other.value) return false
   }
   return true
 }
@@ -59,8 +56,8 @@ function isFormingPromotion(node: Element, next: Element): boolean {
  * Reusable iff the node can stand in for `next` without changing serialization:
  * same node type, and for elements the same tag and identical attribute list
  * (names, values, and order) — or a forming promotion ({@link isFormingPromotion}),
- * whose attributes the caller syncs. An href-only change can also reuse a
- * link with the same rendered label. Children are reconciled separately.
+ * whose attributes the caller syncs. An href or title change can also reuse a
+ * link with the same rendered label and unchanged host decoration. Children are reconciled separately.
  */
 function canReuse(node: Node, next: Node): boolean {
   if (node.nodeType !== next.nodeType) return false
@@ -72,8 +69,9 @@ function canReuse(node: Node, next: Node): boolean {
       (attributesEqual(live, target) ||
         isFormingPromotion(live, target) ||
         (live.tagName === 'A' &&
-          live.attributes.length === 1 && live.hasAttribute('href') &&
-          target.attributes.length === 1 && target.hasAttribute('href') &&
+          [live, target].every(el => el.hasAttribute('href') &&
+            el.getAttributeNames().every(name => name === 'href' || name === 'title' ||
+              live.getAttribute(name) === target.getAttribute(name))) &&
           live.innerHTML === target.innerHTML))
     )
   }
@@ -178,7 +176,7 @@ function morphChildren(parent: Node, template: Node, offset = 0, trimTrailing = 
     }
     if (canReuse(current, next)) {
       if (current.nodeType === ELEMENT_NODE) {
-        // A no-op unless canReuse accepted a forming promotion or an href edit.
+        // A no-op unless canReuse accepted a forming promotion or a link edit.
         syncAttributes(current as Element, next as Element)
         morphChildren(current, next)
       } else if (current.nodeType === TEXT_NODE || current.nodeType === COMMENT_NODE) {
@@ -285,13 +283,6 @@ export function morphElementChildrenFrom(el: Element, template: Element, offset:
  */
 export function syncAttributes(el: Element, template: Element): void {
   if (attributesEqual(el, template)) return
-  while (el.attributes.length > 0) {
-    const attr = el.attributes[0]
-    if (!attr) break
-    el.removeAttribute(attr.name)
-  }
-  for (let i = 0; i < template.attributes.length; i++) {
-    const attr = template.attributes[i]
-    if (attr) el.setAttribute(attr.name, attr.value)
-  }
+  for (const name of el.getAttributeNames()) el.removeAttribute(name)
+  for (const attr of template.attributes) el.setAttribute(attr.name, attr.value)
 }
