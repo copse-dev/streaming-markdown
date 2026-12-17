@@ -22,7 +22,7 @@ pub fn classify_fence(line: &[u8]) -> Fence {
     }
     let start = i;
     let marker = line[i as usize];
-    if marker != b'`' && marker != b'~' {
+    if !matches!(marker, b'`' | b'~') {
         return invalid;
     }
     while (i as usize) < line.len() && line[i as usize] == marker {
@@ -40,11 +40,15 @@ pub fn classify_fence(line: &[u8]) -> Fence {
             newline = true;
         } else if b != b' ' && b != b'\t' {
             if newline || (b == b'`' && marker == b'`') {
-                return invalid;
+                break;
             }
             closing = false;
         }
         i += 1;
+    }
+    // A break leaves the invalidating byte unconsumed.
+    if (i as usize) < line.len() {
+        return invalid;
     }
     Fence {
         start,

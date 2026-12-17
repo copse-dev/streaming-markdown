@@ -216,9 +216,9 @@ stays open, and the mutated function fails the kernel's text equality.
 With the pinned tools above, Aeneas nightly-2026.12.06-7d2dc39 and its
 Lean backend dependencies built under `$AENEAS_BUNDLE/backends/lean/.lake`,
 run `bash vetch/check-brackets-rust.sh`. The script checks the full generated
-package, then gives one focused Charon LLBC file to both Aeneas and Vetch.
-It compares the emitted bracket function byte for byte with the package
-and checks `LabelBridge.extracted_agrees` against the extracted Rust model.
+package and feeds the exact same full Charon LLBC to Aeneas and Vetch.
+It loads the emitted bracket function from the checked package and checks
+`LabelBridge.extracted_agrees` against the extracted Rust model.
 
 On every byte slice of length at most `u32::MAX`, every initial u32 depth
 and either escape flag, both models agree on the end, depth and escape
@@ -226,9 +226,9 @@ flag or checked overflow. The proof distinguishes overflow from other
 errors and divergence. Both theorems use only `propext`, `Classical.choice`
 and `Quot.sound`. Charon and Aeneas extraction, JS execution and scalar
 helpers, byte projection, chunk assembly, footnotes and rendering remain
-outside the proof. Full-crate Aeneas extraction encounters
-`Early returns inside of loops are not supported yet` in `classify_fence`.
-This check uses only a successful extraction rooted at the bracket scanner.
+outside the proof. The generated crate elaborates with external string and
+map declarations. These operations are axioms in the model. Neither bracket
+theorem depends on them. Elaboration alone establishes no parser equivalence.
 
 ## State and limits
 
