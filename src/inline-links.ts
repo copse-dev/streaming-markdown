@@ -10,6 +10,7 @@ import {
   normalizeReferenceLabel,
   type LinkReference,
   type LinkReferenceMap,
+  parseBracketedLabel,
   parseInlineLinkDestination,
   parseReferenceLabel,
   percentEncodeHref,
@@ -268,39 +269,6 @@ export function linkOrImageEndAt(
   return tryParseLinkOrImage(text, start, refs, (label) => label)?.end ?? null
 }
 
-/**
- * Bracketed label parse for post-`renderInlineCode`/autolink text: a `]`
- * inside rendered `<code>` (#342, #525, #537) or inside a rendered `<a>`/
- * `<img>` (an autolink whose URL swallowed the `](…)`, spec 526/538) must not
- * close the label.
- */
-function parseBracketedLabelOutsideInlineCode(
-  text: string,
-  start: number,
-): { label: string; end: number } | null {
-  if (text[start] !== '[') return null
-  const shieldRanges = inlineShieldRanges(text)
-  let i = start + 1
-  let depth = 1
-  while (i < text.length && depth > 0) {
-    const shieldRange = rangeAt(i, shieldRanges)
-    if (shieldRange) {
-      i = shieldRange.end
-      continue
-    }
-    const ch = text[i]
-    if (ch === '\\' && i + 1 < text.length) {
-      i += 2
-      continue
-    }
-    if (ch === '[') depth++
-    else if (ch === ']') depth--
-    i++
-  }
-  if (depth !== 0) return null
-  return { label: text.slice(start + 1, i - 1), end: i }
-}
-
 function tryParseLinkOrImage(
   text: string,
   start: number,
@@ -312,7 +280,8 @@ function tryParseLinkOrImage(
   const bracketStart = image ? start + 1 : start
   if (text[bracketStart] !== '[') return null
 
-  const labelPart = parseBracketedLabelOutsideInlineCode(text, bracketStart)
+  // A ']' inside a rendered code span, autolink or image cannot close the label.
+  const labelPart = parseBracketedLabel(text, bracketStart, inlineShieldRanges(text))
   if (!labelPart) return null
 
   const j = labelPart.end

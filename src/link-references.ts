@@ -1,7 +1,7 @@
 import { decodeHtmlEntities } from './entity-decoder.ts'
 import { canonicalizeEscapedPunctuation } from './backslash-escapes.ts'
 import { activeConfig } from './config.ts'
-import { hasUnescapedBrackets, linkPayloadEnd, referenceGap } from './stream-core.ts'
+import { bracketEnd, hasUnescapedBrackets, linkPayloadEnd, referenceGap } from './stream-core.ts'
 
 /**
  * Whether link reference definitions are active for the current render (default
@@ -115,23 +115,17 @@ function parseBareDestination(source: string, start: number): { href: string; en
   return { href: decodeDestinationEscapes(source.slice(start + trim, end - trim)), end }
 }
 
-function parseBracketedLabel(source: string, start: number): { label: string; end: number } | null {
+export type LabelShield = { start: number; end: number }
+
+/** Inline code, autolinks and images are opaque only on the inline route. */
+function parseBracketedLabel(
+  source: string,
+  start: number,
+  shields?: LabelShield[],
+): { label: string; end: number } | null {
   if (source[start] !== '[') return null
-  let i = start + 1
-  let depth = 1
-  while (i < source.length && depth > 0) {
-    const ch = source[i]
-    if (ch === '\\' && i + 1 < source.length) {
-      i += 2
-      continue
-    }
-    if (ch === '[') depth++
-    else if (ch === ']') depth--
-    i++
-  }
-  if (depth !== 0) return null
-  const label = source.slice(start + 1, i - 1)
-  return { label, end: i }
+  const end = bracketEnd(source, start + 1, shields)
+  return end ? { label: source.slice(start + 1, end - 1), end } : null
 }
 
 /** One parsed definition plus the offset just past its final line. */

@@ -1,3 +1,4 @@
+import type { LabelShield } from './link-references.ts'
 import type { CodeSpanBoundary } from './inline-code-spans.ts'
 import type { BlockToken } from './block-tokenizer.ts'
 import { canExtendAcrossBlank, endsWithBlankLine } from './boundary-input.ts'
@@ -172,6 +173,26 @@ export function readListMarker(line: string) {
     delimiter: (marker[2] ?? marker[3]!).charCodeAt(0),
     number: marker[1] ? Number(marker[1]) : 0,
   }
+}
+
+// Start just after the opener. Zero means the label is still open at EOF.
+export function bracketEnd(source: string, start: number, shields?: LabelShield[]): number {
+  let depth = 1
+  let cursor = 0
+  let i = start
+  while (i < source.length) {
+    const shield = shields?.[cursor]
+    if (shield && i >= shield.start) {
+      i = Math.max(i, shield.end)
+      cursor++
+      continue
+    }
+    const ch = source[i++]
+    if (ch === '\\') i++
+    else if (ch === '[') depth++
+    else if (ch === ']' && --depth === 0) return i
+  }
+  return 0
 }
 
 /** True if `[` or `]` appears unescaped in the label content (a backslash escapes the next char). */

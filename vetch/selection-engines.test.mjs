@@ -184,6 +184,63 @@ function exercise(api, backend, decorator) {
   return results
 }
 
+// Keep the committed text selected while each UTF-16 prefix of the
+// definition alternates between a live update and EOF, including CRLF.
+function bracketCases(api, backend, enforce) {
+  api.setDefaultConfig({ linkReferences: true, sanitizerBackend: backend })
+  const results = []
+  for (const key of ['key', 'a'.repeat(63) + '\\]😀', 'x'.repeat(62) + '😀\\[z']) {
+    const base = '# Stable\n\nBefore [**outer *inner* end** and `gu]ide`][' + key + '] after.\n\nPinned.\n\n'
+    const tail = '[' + key + ']: /guide\r\n  "chapter 😀"\r\n'
+    const host = document.body.appendChild(document.createElement('div'))
+    const renderer = new api.StreamingMarkdownRenderer(host)
+    renderer.update(base)
+    const heading = host.querySelector('h1').firstChild
+    const [p, suffix] = host.querySelectorAll('p')
+    const focus = p.querySelector('strong em').firstChild
+    const anchor = p.querySelector('code').firstChild
+    const pinned = suffix.firstChild
+    const selection = getSelection()
+    selection.setBaseAndExtent(anchor, 4, focus, 1)
+    const observer = new MutationObserver(() => {})
+    observer.observe(host, { subtree: true, characterData: true, childList: true })
+    let source = base
+    function step(method, input) {
+      if (input !== undefined) source = input
+      renderer[method](input)
+      const writes = observer.takeRecords().some(r =>
+        [focus, anchor, heading, pinned].includes(r.target) ||
+        [...r.removedNodes].some(n => n.contains(heading) || n.contains(pinned)))
+      const same = host.querySelector('strong em')?.firstChild === focus &&
+        host.querySelector('code')?.firstChild === anchor && host.querySelector('h1')?.firstChild === heading &&
+        host.querySelectorAll('p')[1]?.firstChild === pinned && host.querySelector('p') === p &&
+        selection.anchorNode === anchor && selection.focusNode === focus &&
+        selection.anchorOffset === 4 && selection.focusOffset === 1 &&
+        selection.direction === 'backward' && selection.toString() === 'nner end and gu]i'
+      if (enforce && (!same || writes)) throw new Error('Changed nested label at ' + JSON.stringify(source))
+      if (method === 'finish' && host.querySelector('.stream-complete').innerHTML !== api.renderMarkdown(source)) {
+        throw new Error('Wrong nested output at ' + JSON.stringify(source))
+      }
+      results.push([host.innerHTML, host.innerText])
+    }
+    for (let i = 1; i <= tail.length; i++) {
+      step('update', base + tail.slice(0, i))
+      step('finish')
+    }
+    step('finish', base + tail.replace('/guide', '/two'))
+    if (host.querySelector('p a')?.getAttribute('href') !== '/two') throw new Error('Unresolved ' + key)
+    step('update', base)
+    step('finish')
+    if (host.querySelector('p a')) throw new Error('Stale link after rewind')
+    step('finish', base + tail)
+    step('finish')
+    observer.disconnect()
+    selection.removeAllRanges()
+    host.remove()
+  }
+  return results
+}
+
 // Independent controls use the same public entry and real native Selection.
 // Count writes so a redundant restoration of an unrelated range also fails.
 function controls(api, backend) {
@@ -261,6 +318,8 @@ const bundle = await build({
       "import { dompurifyBackend } from '@copse/streaming-markdown/sanitizers/dompurify'",
       "import { appLinkDecorator } from '@copse/streaming-markdown/host/workspace'",
       'const exercise = ' + exercise.toString(),
+      'const bracketCases = ' + bracketCases.toString(),
+      'window.brackets = () => [control, ts, port].map((api, i) => bracketCases(api, dompurifyBackend, i !== 0))',
       'const controls = ' + controls.toString(),
       'window.check = () => [ts, port].map(api => controls(api, dompurifyBackend))',
       'window.run = () => [control, ts, port].map(api => exercise(api, dompurifyBackend, appLinkDecorator))',
@@ -312,6 +371,10 @@ for (const engine of [firefox, webkit, chromium]) {
       // Each change of parent moves the same three original siblings.
       assert.equal(nativeMoves + detaches, 44 * 3)
       for (const { trace } of port) assert.equal(trace.detached, trace.reinserted)
+      const [original, current, nested] = await page.evaluate(() => window.brackets())
+      assert.deepEqual(nested, original)
+      assert.deepEqual(nested, current)
+      t.diagnostic(nested.length + ' nested label frames')
       const [tsChecks, portChecks] = await page.evaluate(() => window.check())
       assert.deepEqual(portChecks, tsChecks)
       t.diagnostic(JSON.stringify(portChecks))

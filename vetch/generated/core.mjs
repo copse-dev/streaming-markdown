@@ -736,52 +736,43 @@ function $rust_payload_end(input, title, eof) {
   return { end: end, more: more };
 }
 
-function $rust_scan_reference_brackets(bytes, len, escaped) {
+function $rust_scan_reference_brackets(bytes, depth, escaped) {
   $bytes(bytes);
-  $u32(len);
+  $u32(depth);
   $bool(escaped);
-  let v0, v4, i, byte, v26;
-  v4 = len;
-  if ((v4 > (bytes.length))) {
-    v0 = 3;
-  } else {
-    i = 0;
-    $loop0: while (true) {
-      if (i < v4) {
-        v26 = $index(bytes, i);
-        byte = v26;
-        i = ($add(i, 1));
-        if (escaped) {
-          escaped = false;
-          continue $loop0;
+  let v0, i, end, byte;
+  i = 0;
+  end = 0;
+  $loop0: while (i < bytes.length) {
+    byte = bytes[i];
+    i += 1;
+    if (escaped) {
+      escaped = false;
+    } else {
+      if (byte === 92) {
+        escaped = true;
+      } else {
+        if (byte === 91) {
+          if (depth === 0) {
+            end = i;
+            break $loop0;
+          }
+          depth = ($add(depth, 1));
         } else {
-          if (byte === 92) {
-            escaped = true;
-            continue $loop0;
-          } else {
-            if (byte === 91) {
+          if (byte === 93) {
+            if (depth !== 0) {
+              depth = ($sub(depth, 1));
+            }
+            if (depth === 0) {
+              end = i;
               break $loop0;
-            } else {
-              if (byte === 93) {
-                break $loop0;
-              } else {
-                continue $loop0;
-              }
             }
           }
         }
-      } else {
-        if (escaped) {
-          v0 = 2;
-        } else {
-          v0 = 0;
-        }
-        return v0;
       }
     }
-    v0 = 1;
   }
-  return v0;
+  return { end: end, depth: depth, escaped: escaped };
 }
 
 function $rust_thematic_break(line) {
