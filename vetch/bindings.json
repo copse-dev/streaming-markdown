@@ -1,0 +1,12 @@
+{
+  "owned_collections": true,
+  "readable_locals": true,
+  "compact_locals": true,
+  "exports": {
+    "advance": "advance",
+    "definitions": "definitions",
+    "definition_slot": "definitionSlot",
+    "safe_prefix": "safePrefix"
+  },
+  "imports": {}
+}
