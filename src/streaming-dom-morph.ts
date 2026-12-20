@@ -14,6 +14,7 @@
 // serialization byte-for-byte identical to a fresh parse.
 
 import { FORMING_FENCE_PRE_CLASS } from './fence-handlers.ts'
+import { updateCharacterData } from './streaming-text-dom.ts'
 import { setPresanitizedHtml } from './html-sink.ts'
 import type { SanitizedHtml } from './sanitize.ts'
 
@@ -78,6 +79,42 @@ function canReuse(node: Node, next: Node): boolean {
   /* c8 ignore stop */
 }
 
+// Only the first newly appended element in this commit can be the open
+// fence. A newline separator may be appended before it. Keep the candidate
+// scoped to this root, including when a host callback renders another root.
+const formingFences = new WeakMap<Node, Element>()
+
+export function withFormingFence(root: Element, fence: Element, commit: () => void): void {
+  formingFences.set(root, fence)
+  try {
+    commit()
+  } finally {
+    formingFences.delete(root)
+  }
+}
+
+function promoteFence(parent: Element, next: Node): Element | undefined {
+  const fence = formingFences.get(parent)
+  if (!fence) return
+  formingFences.delete(parent)
+  if (!canReuse(fence, next)) return
+
+  const selection = parent.ownerDocument.getSelection()
+  const { anchorNode, anchorOffset, focusNode, focusOffset } = selection ?? {}
+  // Even an atomic move can reset a live range. Never collapse multiple
+  // ranges into one, or change a selection outside the moving subtree.
+  const repair = selection?.rangeCount === 1 &&
+    anchorNode?.nodeType === TEXT_NODE && focusNode?.nodeType === TEXT_NODE &&
+    (fence.contains(anchorNode) || fence.contains(focusNode))
+  if (typeof parent.moveBefore === 'function') parent.moveBefore(fence, null)
+  else parent.appendChild(fence)
+  if (repair && (selection.anchorNode !== anchorNode || selection.focusNode !== focusNode ||
+      selection.anchorOffset !== anchorOffset || selection.focusOffset !== focusOffset)) {
+    selection.setBaseAndExtent(anchorNode, anchorOffset!, focusNode, focusOffset!)
+  }
+  return fence
+}
+
 /**
  * Reconcile `parent`'s children in place so those from `offset` onward match
  * `template`'s children, reusing existing nodes wherever `canReuse` holds. Nodes
@@ -90,7 +127,8 @@ function morphChildren(parent: Node, template: Node, offset = 0, trimTrailing = 
   for (let i = 0; i < nextChildren.length; i++) {
     const next = nextChildren[i]
     if (!next) continue
-    const current = parent.childNodes[offset + i]
+    const current = parent.childNodes[offset + i] ??
+      (next.nodeType === ELEMENT_NODE ? promoteFence(parent as Element, next) : undefined)
     if (!current) {
       parent.appendChild(next)
       continue
@@ -101,9 +139,7 @@ function morphChildren(parent: Node, template: Node, offset = 0, trimTrailing = 
         syncAttributes(current as Element, next as Element)
         morphChildren(current, next)
       } else if (current.nodeType === TEXT_NODE || current.nodeType === COMMENT_NODE) {
-        if ((current as CharacterData).data !== (next as CharacterData).data) {
-          ;(current as CharacterData).data = (next as CharacterData).data
-        }
+        updateCharacterData(current as CharacterData, (next as CharacterData).data)
       }
     } else {
       // A reused slot must be replaced in place; a fresh append (no current)

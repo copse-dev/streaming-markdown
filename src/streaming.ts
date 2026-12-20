@@ -52,6 +52,8 @@ import {
   syncFormingFenceDom,
 } from './streaming-fence-dom.ts'
 import { buildFormingMathHtml, syncFormingMathDom } from './streaming-math-dom.ts'
+import { withFormingFence } from './streaming-dom-morph.ts'
+import { FORMING_FENCE_PRE_CLASS } from './fence-handlers.ts'
 import { FrozenTailRenderer, hasOpenDetailsElement } from './streaming-frozen-tail.ts'
 
 export { pendingHoldIndex } from './inline-emphasis.ts'
@@ -837,7 +839,7 @@ function tryPendingFastPath(
     return false
   }
 
-  st.text.data = st.textData + appended
+  st.text.appendData(appended)
   st.pending = pending
   st.stripped = stripped
   st.revealed = revealed
@@ -987,6 +989,7 @@ export class StreamingMarkdownRenderer {
   private completedEl: HTMLElement | null = null
   private formingEl: HTMLElement | null = null
   private pendingEl: HTMLSpanElement | null = null
+  private formingSnapshot = ''
   private lastComplete = ''
   /** The text of the last `update()`/`finish()` — what a bare `finish()` finalizes. */
   private lastContent = ''
@@ -1193,6 +1196,7 @@ export class StreamingMarkdownRenderer {
       fenceSource || mathSource
         ? null
         : formingTableSource(complete, content, pending, blocks, completeTokensForPending)
+    this.formingSnapshot = fenceSource || mathSource ? content : ''
     if (fenceSource || mathSource || tableSource) {
       if (fenceSource) syncFormingFenceDom(formingEl, fenceSource)
       else if (mathSource) syncFormingMathDom(formingEl, mathSource)
@@ -1323,7 +1327,7 @@ export class StreamingMarkdownRenderer {
     // that can never change again keep their node identity permanently; the
     // fast path degrades to a full in-place morph on any uncertainty, so output
     // is byte-identical to re-rendering the whole committed prefix.
-    this.frozenTail.update(
+    const render = () => this.frozenTail.update(
       completedEl,
       complete,
       this.committedTokens,
@@ -1332,6 +1336,17 @@ export class StreamingMarkdownRenderer {
       advance,
       formingTail,
     )
+    // A closing marker without its newline may still be in the pending
+    // suffix. Check continuity against the full incoming snapshot.
+    const fence = this.formingEl?.firstElementChild
+    if (fence?.classList.contains(FORMING_FENCE_PRE_CLASS) &&
+        this.formingSnapshot && this.lastContent.startsWith(this.formingSnapshot) &&
+        complete.length > this.lastComplete.length) {
+      withFormingFence(completedEl, fence, render)
+    } else {
+      render()
+    }
+    this.formingSnapshot = ''
     this.lastComplete = complete
     this.lastFormingTail = formingTail
     // A commit restructures the committed subtree, so the fast-path node

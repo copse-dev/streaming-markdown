@@ -48,7 +48,7 @@ const skip = !hasPlaywright()
     : false
 
 // In CI the browser is guaranteed present (the workflow installs the
-// playwright-core-matched Chromium), so a skip there means the five assertions
+// playwright-core-matched Chromium), so a skip there means the assertions
 // silently never ran. `E2E_REQUIRE_BROWSER=1` promotes that skip to a hard
 // failure, making the "assertions actually executed" guarantee explicit and
 // independent of the install step happening to fail first.
@@ -108,6 +108,92 @@ describe('Trusted Types enforcement e2e (real Chromium)', { skip }, () => {
     assert.ok(/<strong>bold<\/strong>/.test(result.streamed), 'inline emphasis rendered')
     assert.ok(/<table>/.test(result.streamed), 'table rendered')
     assert.equal(result.streamed, result.atRest, 'streamed output converges with at-rest render')
+  })
+
+  it('keeps the selected fence prefix on append, closing marker and open EOF', async () => {
+    const results = await page.evaluate(() => {
+      SM.setDefaultConfig({ sanitizerBackend: SM.dompurifyBackend })
+      const prefix = '# Fixed\n\nA settled paragraph.\n\n'
+      const opener = '~~~js\n'
+      const body = 'const count = 1\n'
+      const selection = document.getSelection()!
+
+      function exercise(terminal: 'closed' | 'open', fault?: 'replace' | 'rewrite' | 'settled' | 'direction') {
+        const host = document.body.appendChild(document.createElement('div'))
+        const renderer = new SM.StreamingMarkdownRenderer(host)
+        const observer = new MutationObserver(() => {})
+        try {
+          renderer.update(prefix)
+          const heading = host.querySelector('h1')!.firstChild!
+          const settled = host.querySelector('p')!.firstChild!
+          for (let n = 1; n <= opener.length + 1; n++) {
+            renderer.update(prefix + (opener + body).slice(0, n))
+          }
+          const pre = host.querySelector('.stream-forming pre')!
+          const code = pre.querySelector('code')!
+          const text = code.firstChild as Text
+          if (text.data !== 'c') throw new Error('missing initial c')
+          selection.setBaseAndExtent(text, 1, text, 0)
+          observer.observe(host, { subtree: true, childList: true, characterDataOldValue: true })
+
+          let previous = 'c'
+          function check(expected: string, committed: boolean) {
+            const records = observer.takeRecords()
+            if (host.querySelector('h1')?.firstChild !== heading ||
+                host.querySelector('p')?.firstChild !== settled ||
+                records.some(r => r.target === heading || r.target === settled)) return 'settled'
+            if (host.querySelector(committed ? '.stream-complete pre' : '.stream-forming pre') !== pre ||
+                pre.firstChild !== code || code.firstChild !== text || text.nextSibling ||
+                !text.isConnected || text.data !== expected) return 'identity'
+            if (selection.anchorNode !== text || selection.focusNode !== text ||
+                selection.anchorOffset !== 1 || selection.focusOffset !== 0 ||
+                selection.direction !== 'backward' || selection.toString() !== 'c') return 'selection'
+            const changes = records.filter(r => r.target === text)
+            if (changes.length !== Number(previous !== expected) ||
+                (changes.length && changes[0]!.oldValue !== previous)) return 'rewrite'
+            previous = expected
+            return null
+          }
+
+          const source = body + (terminal === 'closed' ? '~~~\n' : '')
+          for (let n = 2; n <= source.length; n++) {
+            renderer.update(prefix + opener + source.slice(0, n))
+            // Real DOM negative controls. Keep the displayed bytes and backward
+            // selection identical so neither alone can satisfy the contract.
+            if (n === 2 && fault === 'replace') {
+              const copy = text.cloneNode()
+              text.replaceWith(copy)
+              selection.setBaseAndExtent(copy, 1, copy, 0)
+            }
+            const closed = n >= body.length + 3
+            if (n === body.length + 3 && fault === 'rewrite') {
+              text.data = text.data
+              selection.setBaseAndExtent(text, 1, text, 0)
+            }
+            if (n === 2 && fault === 'settled') settled.nodeValue = settled.nodeValue
+            if (n === 2 && fault === 'direction') selection.setBaseAndExtent(text, 0, text, 1)
+            const failure = check(closed ? body : source.slice(0, n), closed)
+            if (failure) return `${opener.length + n - 1} ${failure}`
+          }
+          renderer.finish()
+          const failure = check(body, true)
+          if (failure) return `finish ${failure}`
+          const complete = host.querySelector('.stream-complete')!
+          return complete.innerHTML === SM.renderMarkdown(prefix + opener + source) ? 'ok' : 'output'
+        } finally {
+          observer.disconnect()
+          selection.removeAllRanges()
+          host.remove()
+        }
+      }
+
+      return [
+        exercise('closed'), exercise('open'), exercise('closed', 'replace'),
+        exercise('closed', 'rewrite'), exercise('closed', 'settled'), exercise('closed', 'direction'),
+      ]
+    }, null)
+    // Zero-based width-one frames. The first append is 7, the final tilde is 24.
+    assert.deepEqual(results, ['ok', 'ok', '7 identity', '24 rewrite', '7 settled', '7 selection'])
   })
 
   it('string innerHTML path (backend without sanitizeInto) works via the default policy', async () => {

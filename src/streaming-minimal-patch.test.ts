@@ -9,13 +9,8 @@
 // chunk, then assert the same node instances survive (identity `===`), and that
 // only the expected nodes were added/removed.
 //
-// Known-instant exceptions (documented, not asserted as reused):
-//   - The promoting block itself changes tag (pending `<div class="stream-pending
-//     -heading">` → committed `<h3>`; forming `<pre class="stream-fence-forming">`
-//     / `<table class="stream-table-forming">` living in the separate
-//     `.stream-forming` host → committed `<pre>` / `<table>` in `.stream-complete`).
-//     A tag/parent change necessarily mints a new node; what matters is that the
-//     surrounding committed subtree is preserved, which these tests assert.
+// A tag change (such as a pending heading becoming an h3) can still
+// require a fresh element. A compatible forming fence only changes parent.
 import '../tests/setup-dom-jsdom.ts'
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
@@ -206,4 +201,115 @@ describe('morphInnerHtml (minimal-patch primitive)', () => {
     morphInnerHtml(el, '')
     assert.equal(el.innerHTML, '', 'empty html empties the container')
   })
+})
+
+it('preserves settled text and the selection while prose and a fence stream', () => {
+  const host = document.createElement('div')
+  const renderer = new StreamingMarkdownRenderer(host)
+  const prefix = '# Field notes\n\n'
+  renderer.update(prefix + 'first')
+  const heading = host.querySelector('h1')!
+  const headingText = heading.firstChild!
+  const prose = host.querySelector('p')!
+  const proseText = prose.firstChild!
+  const range = document.createRange()
+  range.setStart(proseText, 1)
+  range.setEnd(proseText, 4)
+  renderer.update(prefix + 'first second')
+  assert.equal(prose.firstChild, proseText)
+  assert.equal(range.toString(), 'irs')
+
+  const fence = prefix + 'first second\n\n\x60\x60\x60\nline'
+  renderer.update(fence)
+  const code = host.querySelector('.stream-forming code')!
+  const line = code.firstChild!
+  renderer.update(fence + ' two')
+  assert.equal(code.firstChild, line)
+  renderer.update(fence + ' two\n\x60\x60\x60\n')
+  renderer.finish()
+  assert.equal(host.querySelector('h1'), heading)
+  assert.equal(heading.firstChild, headingText)
+  assert.equal(headingText.textContent, 'Field notes')
+  assert.equal(host.querySelector('.stream-complete code')?.textContent, 'line two\n')
+})
+
+// Top-level fences move between two different hosts. A live range anchored
+// in settled source must follow the original Text, including at bare EOF.
+for (const [name, open, body, close, selector] of [
+  ['plain', '```', 'first second', '```', 'code'],
+  ['highlighted', '```ts', 'const x = 1', '```', 'code .hljs-keyword'],
+  ['Mermaid', '```mermaid', 'graph TD', '```', 'pre.mermaid'],
+  ['math', '```math', 'alpha + x', '```', 'pre.math'],
+  ['display math', '$$', 'alpha + x', '$$', 'pre.math'],
+] as const) {
+  for (const terminal of ['close', 'finish']) {
+    it(`keeps the selected ${name} text on ${terminal}`, () => {
+      const host = document.body.appendChild(document.createElement('div'))
+      const renderer = new StreamingMarkdownRenderer(host, {
+        mathSyntax: true,
+        ...(name === 'highlighted' ? {} : { codeHighlighter: null }),
+      })
+      const source = '# Fixed\n\n' + open + '\n' + body
+      const closed = source + '\n' + close
+      const selection = document.getSelection()!
+      try {
+        renderer.update(terminal === 'close' ? closed.slice(0, -1) : source)
+        const heading = host.querySelector('h1')!.firstChild
+        const text = host.querySelector('.stream-forming ' + selector)!.firstChild!
+        selection.setBaseAndExtent(text, 4, text, 1)
+        const selected = selection.toString()
+        assert.equal(selected.length, 3)
+        if (terminal === 'close') renderer.update(closed)
+        else renderer.finish()
+        for (const settle of [false, true]) {
+          if (settle) renderer.finish()
+          assert.equal(host.querySelector('h1')!.firstChild, heading)
+          assert.equal(host.querySelector('.stream-complete ' + selector)!.firstChild, text)
+          assert.equal(selection.anchorNode, text)
+          assert.equal(selection.focusNode, text)
+          assert.equal(selection.anchorOffset, 4)
+          assert.equal(selection.focusOffset, 1)
+          assert.equal(selection.toString(), selected)
+        }
+      } finally {
+        selection.removeAllRanges()
+        host.remove()
+      }
+    })
+  }
+}
+
+it('does not adopt an unrelated fence after a snapshot replacement', () => {
+  const host = document.createElement('div')
+  const renderer = new StreamingMarkdownRenderer(host)
+  renderer.update('```\nfirst')
+  const original = host.querySelector('code')!.firstChild
+  renderer.finish('```\nsecond\n```')
+  assert.notEqual(host.querySelector('code')!.firstChild, original)
+  assert.equal(host.querySelector('code')!.textContent, 'second\n')
+})
+
+it('promotes only the first new fence and preserves a selection into the heading', () => {
+  const host = document.body.appendChild(document.createElement('div'))
+  const renderer = new StreamingMarkdownRenderer(host, { codeHighlighter: null })
+  const selection = document.getSelection()!
+  try {
+    const prefix = '# Title\n\n```\nfirst'
+    renderer.update(prefix)
+    const heading = host.querySelector('h1')!.firstChild!
+    const text = host.querySelector('code')!.firstChild!
+    selection.setBaseAndExtent(text, 4, heading, 1)
+    renderer.update(prefix + '\n```\n\n```\nfirst\n```\n')
+    const fences = host.querySelectorAll('.stream-complete code')
+    assert.equal(fences.length, 2)
+    assert.equal(fences[0]!.firstChild, text)
+    assert.notEqual(fences[1]!.firstChild, text)
+    assert.equal(selection.anchorNode, text)
+    assert.equal(selection.focusNode, heading)
+    assert.equal(selection.anchorOffset, 4)
+    assert.equal(selection.focusOffset, 1)
+  } finally {
+    selection.removeAllRanges()
+    host.remove()
+  }
 })
