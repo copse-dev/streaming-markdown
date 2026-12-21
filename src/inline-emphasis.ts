@@ -2,17 +2,18 @@
  * CommonMark-style inline emphasis via a delimiter stack (cmark architecture).
  * Shared by the at-rest renderer and the streaming hold logic.
  */
-import { trailingEntityHoldStart } from './backslash-escapes.ts'
+import { isEscapablePunctuation, trailingEntityHoldStart } from './backslash-escapes.ts'
 import { activeConfig } from './config.ts'
 import { rawHtmlTagHoldStart } from './escape.ts'
 import { footnoteHoldStart } from './footnotes.ts'
 import { getHtmlPolicy } from './html-policy.ts'
-import { scanCodeSpans } from './inline-code-spans.ts'
-import { linkOrImageEndAt, linkOrImageStartsAt } from './inline-links.ts'
+import { nextCodeSpan, scanCodeSpans } from './inline-code-spans.ts'
+import { linkOrImageEndAt } from './inline-links.ts'
 import { mathHoldStart } from './inline-math.ts'
 import { getInlinePasses } from './inline-passes.ts'
 import { strikethroughHoldStart } from './inline-strikethrough.ts'
 import { type LinkReferenceMap } from './link-references.ts'
+import { scanPendingSyntax } from './pending-links.ts'
 
 // CommonMark 0.30+ flanking uses *Unicode* punctuation: general categories P
 // and S (spec 354 — `£`/`€` count like `$`).
@@ -74,8 +75,6 @@ function readDelimiterRun(
   i: number,
   limit: number,
   mask: boolean[],
-  linkRefs: LinkReferenceMap,
-  mode: DelimiterWalkMode,
 ): DelimiterRun | null {
   const ch = s[i]
   if (ch === undefined || (ch !== '*' && ch !== '_') || mask[i]) return null
@@ -86,13 +85,7 @@ function readDelimiterRun(
   const next = j < s.length ? (s[j] ?? '') : ''
   const lf = isLeftFlanking(prev, next)
   const rf = isRightFlanking(prev, next)
-  // In render mode whole link spans are masked (maskLinkSpans), so a `*`
-  // before a link can safely open — its closer must sit past the link (spec
-  // 520). The hold path has no mask, so the #521 guard stays to keep a `*`
-  // from pairing into a link label while streaming.
-  const linkBeatsEmphasis =
-    mode === 'hold' && ch === '*' && lf && next === '[' && linkOrImageStartsAt(s, j, linkRefs)
-  const canOpen = ch === '*' ? lf && !linkBeatsEmphasis : lf && (!rf || isFlankingPunctuation(prev))
+  const canOpen = ch === '*' ? lf : lf && (!rf || isFlankingPunctuation(prev))
   const canClose = ch === '*' ? rf : rf && (!lf || isFlankingPunctuation(next))
   return { char: ch, start: i, end: j, len, canOpen, canClose }
 }
@@ -133,7 +126,7 @@ interface DelimiterMatch {
 /** True when a matched emphasis span includes an internal newline. */
 export function emphasisSpansNewline(s: string): boolean {
   const { mask } = scanCodeSpans(s)
-  const matches = scanDelimiterMatches(s, mask, new Map())
+  const matches = walkEmphasisDelimiters(s, s.length, mask).matches
   return matches.some((m) => s.slice(m.openIndex, m.closeIndex + m.closeLen).includes('\n'))
 }
 
@@ -164,7 +157,6 @@ function handleCloseRemainder(
   const remNext = remIndex + remainder < s.length ? (s[remIndex + remainder] ?? '') : ''
   const remLf = isLeftFlanking(remPrev, remNext)
   const remRf = isRightFlanking(remPrev, remNext)
-  // Render-mode-only path: link spans are already masked, so no link guard here.
   const remCanOpen =
     ch === '*' ? remLf : remLf && (!remRf || isFlankingPunctuation(remPrev))
   const remCanClose = ch === '*' ? remRf : remRf && (!remLf || isFlankingPunctuation(remNext))
@@ -213,22 +205,17 @@ function handleCloseRemainder(
   }
 }
 
-type DelimiterWalkMode = 'render' | 'hold'
-
 function walkEmphasisDelimiters(
   s: string,
   limit: number,
   mask: boolean[],
-  mode: DelimiterWalkMode,
-  linkRefs: LinkReferenceMap,
-): { matches: DelimiterMatch[]; stack: OpenDelimiter[]; trailingConsumed: boolean } {
+): { matches: DelimiterMatch[]; stack: OpenDelimiter[] } {
   const matches: DelimiterMatch[] = []
   const stack: OpenDelimiter[] = []
-  let trailingConsumed = false
   let i = 0
 
   while (i < limit) {
-    const run = readDelimiterRun(s, i, limit, mask, linkRefs, mode)
+    const run = readDelimiterRun(s, i, limit, mask)
     if (!run) {
       i++
       continue
@@ -236,12 +223,8 @@ function walkEmphasisDelimiters(
     const { char: ch, start, end: j, len, canOpen, canClose } = run
 
     const matched = canClose
-      ? findMatchingOpener(
-          stack,
-          ch,
-          mode === 'render'
-            ? (open) => emphasisMatchAllowed(open, len, canOpen, open.canClose)
-            : undefined,
+      ? findMatchingOpener(stack, ch, (open) =>
+          emphasisMatchAllowed(open, len, canOpen, open.canClose),
         )
       : -1
     const open = matched >= 0 ? stack[matched] : undefined
@@ -251,16 +234,14 @@ function walkEmphasisDelimiters(
       const used = Math.min(open.len, len)
       const remainingPrefixLen = openRunLen - used
 
-      if (mode === 'render') {
-        matches.push({
-          openIndex: open.index + remainingPrefixLen,
-          closeIndex: start,
-          openLen: used,
-          closeLen: used,
-          openRunLen,
-          char: ch,
-        })
-      }
+      matches.push({
+        openIndex: open.index + remainingPrefixLen,
+        closeIndex: start,
+        openLen: used,
+        closeLen: used,
+        openRunLen,
+        char: ch,
+      })
 
       stack.length = matched
       if (remainingPrefixLen > 0) {
@@ -272,26 +253,14 @@ function walkEmphasisDelimiters(
         })
       }
 
-      if (mode === 'render') {
-        handleCloseRemainder(s, stack, matches, ch, start, used, len)
-      } else if (j === s.length) {
-        trailingConsumed = true
-      }
+      handleCloseRemainder(s, stack, matches, ch, start, used, len)
     } else if (canOpen) {
       stack.push({ index: start, char: ch, len, canClose })
     }
     i = j
   }
 
-  return { matches, stack, trailingConsumed }
-}
-
-function scanDelimiterMatches(
-  s: string,
-  mask: boolean[],
-  linkRefs: LinkReferenceMap,
-): DelimiterMatch[] {
-  return walkEmphasisDelimiters(s, s.length, mask, 'render', linkRefs).matches
+  return { matches, stack }
 }
 
 function trailingDelimiterStart(s: string, mask: boolean[]): number {
@@ -389,7 +358,7 @@ export function maskLinkSpans(s: string, mask: boolean[], linkRefs: LinkReferenc
 }
 
 function renderEmphasisSegment(s: string, mask: boolean[], linkRefs: LinkReferenceMap): string {
-  const matches = scanDelimiterMatches(s, maskLinkSpans(s, mask, linkRefs), linkRefs)
+  const matches = walkEmphasisDelimiters(s, s.length, maskLinkSpans(s, mask, linkRefs)).matches
   if (matches.length === 0) return s
 
   // Every match is a root or nested inside one (findRootMatches), so every
@@ -428,27 +397,12 @@ export function renderEmphasisDelimiters(
   return renderEmphasisSegment(s, mask, linkRefs)
 }
 
-/**
- * Index at which to truncate visible streaming output. Anything from here holds.
- */
-export function pendingHoldIndex(s: string): number {
-  const { mask, unresolvedAt } = scanCodeSpans(s)
-  const limit = unresolvedAt ?? s.length
-  const { stack, trailingConsumed } = walkEmphasisDelimiters(s, limit, mask, 'hold', new Map())
-
-  let cut = s.length
-  if (unresolvedAt !== null) cut = Math.min(cut, unresolvedAt)
-  const firstOpen = stack[0]
-  if (firstOpen) cut = Math.min(cut, firstOpen.index)
-
-  if (!trailingConsumed) {
-    cut = Math.min(cut, trailingDelimiterStart(s, mask))
-  }
-
+/** The commit boundary is separate from the end of readable pending text. */
+export function scanPendingInline(s: string) {
+  const { mask, limit, forming, spans } = scanPendingSyntax(s)
+  let cut = limit
   const entityStart = trailingEntityHoldStart(s)
   if (entityStart < cut && !mask[entityStart]) cut = entityStart
-
-  cut = Math.min(cut, strikethroughHoldStart(s, mask))
 
   // Inline math (#70): a half-open `$x+` / `\(a` holds like a half-open `~~`.
   cut = Math.min(cut, mathHoldStart(s, mask))
@@ -472,7 +426,66 @@ export function pendingHoldIndex(s: string): number {
     if (pass.holdStart) cut = Math.min(cut, pass.holdStart(s, mask))
   }
 
-  return cut
+  // Like the settled renderer, walk outer delimiters with links masked.
+  // Only emphasis and forming links may preview past their commit boundary.
+  if (forming < s.length) mask.fill(true, forming)
+  cut = Math.min(cut, strikethroughHoldStart(s, mask))
+  const { stack, matches } = walkEmphasisDelimiters(s, cut, mask)
+  // In **done**_ only the last underscore is undecided. Never cut through
+  // a closing run consumed by an earlier match, including a shared ***.
+  const last = matches.at(-1)
+  const trailing = Math.max(trailingDelimiterStart(s, mask), last ? matchEnd(last) : 0)
+  const hold = Math.min(cut, stack[0]?.index ?? s.length, trailing, forming)
+  return { hold, previewEnd: cut, spans, forming }
+}
+
+/** Index up to which a streaming inline run can use the ordinary renderer. */
+export function pendingHoldIndex(s: string): number {
+  return scanPendingInline(s).hold
+}
+
+/**
+ * Plain text only. Drop link syntax before reading the remaining delimiter
+ * runs. In particular, never feed the label back through the autolink pass.
+ */
+export function pendingInlineText(s: string, scan: ReturnType<typeof scanPendingInline>): string {
+  const { hold, previewEnd, spans } = scan
+  if (hold >= previewEnd) return ''
+  const hidden = new Array<boolean>(previewEnd).fill(false)
+  for (const span of spans) {
+    hidden.fill(true, span.start, span.label)
+    hidden.fill(true, span.close, span.end)
+  }
+  let text = ''
+  for (let i = hold; i < previewEnd; ) {
+    if (hidden[i]) {
+      i++
+      continue
+    }
+    const ch = s[i]
+    if (ch === '\\' && i + 1 < previewEnd && isEscapablePunctuation(s[i + 1] ?? '')) {
+      text += s[i + 1]
+      i += 2
+      continue
+    }
+    if (ch === '`') {
+      const span = nextCodeSpan(s, i)
+      if (span?.type === 'closed') {
+        text += s.slice(span.contentStart, span.close)
+        i = span.closeEnd
+        continue
+      }
+    }
+    const run = readDelimiterRun(s, i, previewEnd, hidden)
+    if (run) {
+      if (!run.canOpen && !run.canClose && run.end < previewEnd) text += s.slice(i, run.end)
+      i = run.end
+      continue
+    }
+    text += ch
+    i++
+  }
+  return text
 }
 
 export const INLINE_HTML_SHIELD_RE = /(<code>[\s\S]*?<\/code>|<a\b[\s\S]*?<\/a>|<img\b[^>]*>)/g

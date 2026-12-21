@@ -108,7 +108,7 @@ match, so the fixtures cannot run verbatim as pass/fail.**
 Worse, conforming to remend's *expected outputs* would regress copse by design.
 Example: remend turns `[documentation` into
 `[documentation](streamdown:incomplete-link)` — a fake href. copse's
-`revealFormingLink` (`render-pending-line.ts`) instead shows just the label text
+`renderStreamingInlinePending` (`render-pending-line.ts`) shows just the label text
 with **no** href until the real URL arrives (never a bogus/partial/dead link).
 Matching remend's string would break a copse invariant.
 
@@ -131,7 +131,7 @@ This is implemented in [`src/remend-corpus.test.ts`](../../src/remend-corpus.tes
 - **Label-only forming links.** A forming link/image reveals only its label text
   with no `href`/`src` until the real destination arrives. remend emits a
   placeholder href (`streamdown:incomplete-link`); copse deliberately never
-  renders a dead/partial link. Enforced by `revealFormingLink`
+  renders a dead/partial link. Enforced by `renderStreamingInlinePending`
   (`render-pending-line.ts`) and asserted in `streaming-link-label.test.ts` and
   the new corpus test.
 - **Raw HTML escaped by design.** Untrusted HTML is escaped, not passed through

@@ -8,8 +8,7 @@ import {
   tokenizeBlocks,
   type BlockToken,
 } from './block-tokenizer.ts'
-import { nextCodeSpan } from './inline-code-spans.ts'
-import { emphasisSpansNewline, pendingHoldIndex } from './inline-emphasis.ts'
+import { emphasisSpansNewline, scanPendingInline } from './inline-emphasis.ts'
 
 export interface StreamingSplit {
   complete: string
@@ -27,11 +26,10 @@ export interface StreamingSplit {
    */
   paragraphContinuation?: boolean
   /**
-   * `pending` starts at an unresolved inline-code opener in the same source
-   * line as the trailing committed paragraph. Emitters keep its forming code
-   * preview inside that `<p>` without inserting a soft-break seam.
+   * An inline hold splits the trailing paragraph mid-line. Keep its preview
+   * inside the same paragraph, without inserting a soft break.
    */
-  inlineCodeContinuation?: boolean
+  inlineContinuation?: boolean
 }
 
 /**
@@ -70,7 +68,10 @@ function splitOpenBlockAtLastNewline(
 
 function splitOpenParagraph(block: BlockToken, content: string): StreamingSplit {
   const openText = content.slice(block.start)
-  const inlineHold = pendingHoldIndex(openText)
+  const { hold, forming } = scanPendingInline(openText)
+  // A forming link belongs to the current pending line. Committing up to its
+  // '[' would retract that prefix again when a literal '[a]' gains a space.
+  const inlineHold = hold === forming && !openText.includes('\n', hold) ? openText.length : hold
 
   if (emphasisSpansNewline(openText) && inlineHold >= openText.length) {
     return {
@@ -81,16 +82,12 @@ function splitOpenParagraph(block: BlockToken, content: string): StreamingSplit 
 
   if (inlineHold < openText.length) {
     const cut = block.start + inlineHold
-    const held = openText.slice(inlineHold)
-    const codeSpan = nextCodeSpan(held, 0)
-    const inlineCodeContinuation = codeSpan?.type === 'unclosed' && codeSpan.open === 0
+    const sameLine = inlineHold > 0 && openText[inlineHold - 1] !== '\n'
     return {
       complete: content.slice(0, cut),
       pending: content.slice(cut),
-      // pendingHoldIndex cuts exactly at an unresolved code opener when code
-      // is the earliest hold. The forming preview can then remain inline with
-      // the safe paragraph prefix instead of appearing as a sibling block.
-      ...(inlineCodeContinuation ? { inlineCodeContinuation: true } : {}),
+      ...(sameLine ? { inlineContinuation: true } : {}),
+      ...(inlineHold > 0 && !sameLine ? { paragraphContinuation: true } : {}),
     }
   }
 

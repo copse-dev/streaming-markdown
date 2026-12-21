@@ -333,12 +333,21 @@ export function parseInlineLinkDestination(
   source: string,
   openParenIndex: number,
 ): { href: string; end: number; title?: string } | null {
+  const dest = scanInlineLinkDestination(source, openParenIndex)
+  return dest === 'pending' ? null : dest
+}
+
+/** Distinguish a missing closer from literal prose such as `[a](not a link)`. */
+export function scanInlineLinkDestination(
+  source: string,
+  openParenIndex: number,
+): { href: string; end: number; title?: string } | 'pending' | null {
   if (source[openParenIndex] !== '(') return null
   let j = openParenIndex + 1
   while (j < source.length && (source[j] === ' ' || source[j] === '\t' || source[j] === '\n')) j++
   if (source[j] === ')') return { href: '', end: j + 1 }
   const dest = parseBareDestination(source, j)
-  if (!dest) return null
+  if (!dest) return j === source.length || source[j] === '<' ? 'pending' : null
   let end = dest.end
   let title: string | undefined
   const gap = skipTitleGap(source, dest.end)
@@ -347,6 +356,8 @@ export function parseInlineLinkDestination(
     if (titlePart) {
       title = titlePart.title
       end = titlePart.end
+    } else if (/^["'(]/.test(source[gap] ?? '')) {
+      return 'pending'
     }
   }
   while (
@@ -355,6 +366,7 @@ export function parseInlineLinkDestination(
   ) {
     end++
   }
+  if (end === source.length) return 'pending'
   if (source[end] !== ')') return null
   return {
     href: dest.href,
