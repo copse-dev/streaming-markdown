@@ -35,6 +35,9 @@
 .streaming-markdown {
   line-height: var(--sm-line-height, 1.55);
   word-break: break-word;
+  /* Keep line breaks stable even when the surrounding page balances prose. */
+  text-wrap-style: auto;
+  text-wrap-style: stable;
 
   & strong {
     font-weight: 600;
@@ -57,7 +60,10 @@
     line-height: 1.35;
   }
 
+  /* The DOM emitter inserts a wrapper. Match the direct child rule at the
+     same specificity so the first block keeps its position on finish. */
   & > :first-child,
+  & > :where(.stream-complete) > :first-child,
   & h1:first-child,
   & h2:first-child,
   & h3:first-child,
@@ -318,26 +324,6 @@
   }
   & .mermaid-diagram .error-icon {
     fill: var(--sm-error, #f48771);
-  }
-}
-
-/* Subtle settle-in when the incremental DOM emitter commits a block: the new
-   node fades up instead of popping. Opacity only — no transform or layout, so
-   it can never cause a shift. Scoped to `.stream-complete` (only emitted by
-   `StreamingMarkdownRenderer`, which preserves committed node identity): a
-   string-emitter host that reassigns innerHTML per token recreates every node
-   each frame and must not re-animate its whole output. */
-@media (prefers-reduced-motion: no-preference) {
-  .streaming-markdown .stream-complete > :not(.stream-pending-block),
-  .streaming-markdown .stream-complete li:not(.stream-pending-block),
-  .streaming-markdown .stream-complete tbody tr:not(.stream-pending-row) {
-    animation: sm-stream-settle 0.25s ease-out;
-  }
-}
-
-@keyframes sm-stream-settle {
-  from {
-    opacity: 0.55;
   }
 }
 

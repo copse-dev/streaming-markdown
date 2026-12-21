@@ -416,10 +416,10 @@ Per jank scenario:
 | Table row commit                | Rows stream as real `<tr class="stream-pending-row">` cells; commit removes the class in place — color-only.                                                         |
 | Fence close + hljs              | The forming fence is a real `<pre><code>` with highlight.js already applied, so closing only swaps `stream-fence-forming` off. A fence nested in a list item / blockquote keeps its node: the morph accepts a forming→closed class drop as a reuse and syncs the class in place (`isFormingPromotion`, `streaming-dom-morph.ts`). Don't re-declare font metrics on the forming class (they'd compound with `pre code` rules). Highlight classes appearing is color-only — **instant is OK**. |
 | Table column re-measure         | **Instant is OK** — `table-layout: auto` re-negotiates column widths as cell text streams. Pinning it (`fixed`) would change how committed tables render arbitrary content, a worse trade. |
-| Subtle motion                   | Because committed nodes keep identity, a theme can animate *new* nodes only: `default.css` ships an opacity-only, `prefers-reduced-motion`-guarded settle fade scoped to `.stream-complete` (never the string emitter, which recreates all nodes per token). |
+| Wrapping and opacity            | The default theme uses `text-wrap-style: stable` on the host so pending, committed and final text share the same line breaks. It keeps the first block’s top margin consistent through the `.stream-complete` wrapper. A new DOM node can represent text the reader already saw, so committing it leaves its opacity unchanged. |
 
-  `docs/index.html` (the live demo) implements the same contract with its own
-  theme and doubles as the visual regression bed for it.
+  `tests/streaming-theme.e2e.test.ts` measures the shipped theme in Chromium.
+  The live demo in `docs/index.html` has its own theme and entrance animations.
 
 ### Streaming architecture (intentional duplication)
 
