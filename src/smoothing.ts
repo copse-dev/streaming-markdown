@@ -48,6 +48,11 @@ const DRAIN_LAG_MS = 60
 /** How far {@link revealBoundary} may push a cut past markdown punctuation and whitespace. */
 const MAX_BOUNDARY_EXTENSION = 32
 
+// Limit both lookbehind and lookahead. Passing the growing message to
+// segment() on every frame can repeatedly copy the whole prefix into ICU.
+const GRAPHEME_CONTEXT = 64
+let graphemes: Intl.Segmenter | undefined
+
 /** The `prefers-reduced-motion` query we honour by disabling smoothing. */
 const REDUCED_MOTION_QUERY = '(prefers-reduced-motion: reduce)'
 
@@ -224,24 +229,43 @@ function endsUndecided(text: string, end: number): boolean {
 }
 
 /**
- * Where a reveal of `count` UTF-16 code units may end. The cut moves forward
- * past markdown punctuation and whitespace (see SYNTAX_CHARS), up to a small
- * bound, so a frame ends right after a word character; then it steps back off
- * a lone high surrogate so a pair is never split. Convergence is unaffected —
- * the final release is always the whole target — this only keeps intermediate
- * frames well-formed.
+ * Finish the grapheme containing the last budgeted code unit. A new chunk
+ * can extend an earlier prefix, so inspect both sides of the cut.
  */
-function revealBoundary(text: string, count: number): number {
+function graphemeEnd(text: string, end: number, lastInteriorCut: number): number {
+  if (end === 0 || end >= text.length) return end
+  // An ASCII base can have a non-ASCII combining mark. Within ASCII only
+  // CRLF needs to stay together.
+  const last = text.charCodeAt(end - 1)
+  if (last < 128 && last !== 13 && text.charCodeAt(end) < 128) return end
+  if (typeof Intl === 'undefined' || !Intl.Segmenter) return end
+  graphemes ??= new Intl.Segmenter(undefined, { granularity: 'grapheme' })
+  // If the window starts inside a run of regional indicators, starting one
+  // indicator late would mispair every flag. Align it to a whole number of
+  // flags (four UTF-16 units each) from the last break in the run.
+  const start = Math.max(0, end - GRAPHEME_CONTEXT - ((end - lastInteriorCut) % 4))
+  const stop = Math.min(text.length, end + GRAPHEME_CONTEXT)
+  const part = graphemes.segment(text.slice(start, stop)).containing(end - start - 1)
+  if (!part) return end
+  const next = start + part.index + part.segment.length
+  // Require a complete following code point before trusting an artificial
+  // window edge. Keep the pair-safe cut if the cluster is too long.
+  return next >= stop - 1 && stop < text.length ? end : next
+}
+
+/** Move past undecided markdown syntax without splitting a surrogate pair. */
+function revealBoundary(text: string, count: number, shown: number): number {
   if (count <= 0) return 0
   if (count >= text.length) return text.length
   let end = count
   const limit = Math.min(text.length, count + MAX_BOUNDARY_EXTENSION)
   while (end < limit && endsUndecided(text, end)) end++
   if (end >= text.length) return text.length
-  const code = text.charCodeAt(end - 1)
-  // High surrogate at the boundary means its low half is `text[end]`; step
-  // back one so the pair is released together on a later frame.
-  if (code >= 0xd800 && code <= 0xdbff) return end - 1
+  // Wait for a pair to fit the budget as before. If lookahead reached it,
+  // carry it through with the syntax. Never take back an already shown half.
+  if ((text.codePointAt(end - 1) ?? 0) > 0xffff) {
+    return end > count || end === shown ? end + 1 : end - 1
+  }
   return end
 }
 
@@ -273,6 +297,7 @@ export function createInputSmoother(options: InputSmootherOptions): InputSmoothe
   let revealed = initial.length
   // The last prefix handed to `update`, so an unchanged frame costs nothing.
   let emitted = initial
+  let lastInteriorCut = 0
   // Adaptive cadence: the filtered reveal speed, in characters per millisecond.
   let velocity = 0
   let lastTick = 0
@@ -327,8 +352,11 @@ export function createInputSmoother(options: InputSmootherOptions): InputSmoothe
       synchronousFrames || (cadence === 'adaptive' && dtMs > MAX_FRAME_GAP_MS)
     if (catchUp) revealed = target.length
     else if (backlog > 0) revealed = Math.min(target.length, revealed + rate(dtMs, backlog) * dtMs)
-    const end = revealBoundary(target, Math.floor(revealed))
-    // A cut pushed forward past punctuation spends that budget now.
+    const cut = revealBoundary(target, Math.floor(revealed), emitted.length)
+    const end = graphemeEnd(target, cut, lastInteriorCut)
+    // A trailing regional indicator can still gain a partner on the next push.
+    if (end < target.length) lastInteriorCut = end
+    // Spend any forward adjustment now, keeping any fractional budget.
     revealed = Math.max(revealed, end)
     emit(target.slice(0, end))
     if (end < target.length) schedule()
@@ -363,6 +391,7 @@ export function createInputSmoother(options: InputSmootherOptions): InputSmoothe
   function push(text: string): void {
     if (disposed) return
     settle = null
+    if (text.length < target.length) lastInteriorCut = 0
     target = text
     // A shorter target (rare — accumulated text normally only grows) must not
     // leave `revealed` past its end.

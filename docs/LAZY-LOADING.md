@@ -312,14 +312,20 @@ nearly every frame, 4–5 characters at a time.
 
 ### Where a frame may end
 
-A revealed prefix never ends right after markdown punctuation or whitespace
-(`` ` * _ ~ [ ] ( ) | # > ! - + = . : < \ `` and digits): the cut moves forward
-past that run — a bounded few characters — so a frame always ends just after a
-word character. Otherwise the half-arrived syntax would show raw for a frame
-before the renderer could tell what it becomes: the first two backticks of a
-closing fence, the `||` of a table separator, a `1.` before its list item, the
-brackets of `[text]` before `(url)` arrives, or a trailing newline briefly
-opening an empty line. A cut also never splits a surrogate pair.
+Both cadences budget in UTF-16 code units. To avoid flashing partial Markdown
+such as a list marker or the first two backticks of a closing fence, a cut
+can advance up to 32 units past punctuation and whitespace.
+
+When `Intl.Segmenter` is available, the smoother also advances to the end of
+the current grapheme. If `👩🏽‍💻` is already buffered, it appears together as
+soon as the first code point fits. If only `👩` has arrived, it can appear
+immediately on that same schedule. A later push can extend it.
+
+Segmentation inspects a bounded window around the cut so the work per frame
+stays independent of message length. Exceptionally long clusters or runs of
+regional indicators can require more context than the window provides.
+Grapheme grouping is best effort in those cases. The smoother still avoids
+splitting buffered surrogate pairs, including on hosts without `Intl.Segmenter`.
 
 ### Re-rendering mid-stream
 

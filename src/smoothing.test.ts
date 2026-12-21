@@ -190,8 +190,10 @@ describe('createInputSmoother — disabled / reduced motion pass-through', () =>
       matchMedia: (q) => ({ matches: q === '(prefers-reduced-motion: reduce)' }),
     })
     assert.equal(smoother.enabled, false)
-    smoother.push('immediate')
-    assert.deepEqual(seen, ['immediate'])
+    smoother.push('👩')
+    assert.deepEqual(seen, ['👩'])
+    smoother.push('👩🏽‍💻')
+    assert.deepEqual(seen, ['👩', '👩🏽‍💻'])
     assert.equal(clock.pending, 0)
     smoother.dispose()
   })
@@ -361,7 +363,7 @@ describe('convergence — smoothed reveal equals a single un-smoothed render', (
     '> [!NOTE]',
     '> heads up',
     '',
-    'Trailing prose 😀 done.',
+    'Trailing prose 👩🏽‍💻 🇬🇧 e\u0301 done.',
   ].join('\n')
 
   function renderInto(fn: (renderer: StreamingMarkdownRenderer) => void): string {
@@ -553,23 +555,104 @@ describe('createInputSmoother — adaptive cadence', () => {
 })
 
 describe('createInputSmoother — reveal boundaries', () => {
-  /** Every prefix a fixed 1-char-per-frame smoother releases for `text`. */
-  function releases(text: string): string[] {
+  /** Let each accumulated target drain before delivering the next one. */
+  function releases(
+    targets: string | string[],
+    cadence: 'fixed' | 'adaptive' = 'fixed',
+    ms = 10,
+  ): string[] {
     const clock = fakeScheduler()
     const seen: string[] = []
     const smoother = createInputSmoother({
       update: (t) => seen.push(t),
+      cadence,
       charsPerSecond: 100, // one code unit per 10ms frame
       now: clock.now,
       requestFrame: clock.requestFrame,
       cancelFrame: clock.cancelFrame,
       matchMedia: () => ({ matches: false }),
     })
-    smoother.push(text)
-    while (clock.pending > 0) clock.tick(10)
+    for (const target of typeof targets === 'string' ? [targets] : targets) {
+      smoother.push(target)
+      for (let i = 0; i < 500 && clock.pending; i++) clock.tick(ms)
+      assert.equal(clock.pending, 0, 'the reveal must make progress')
+      assert.equal(seen.at(-1), target)
+    }
     smoother.dispose()
     return seen
   }
+
+  for (const cadence of ['fixed', 'adaptive'] as const) {
+    it(cadence + ' releases only complete buffered graphemes', () => {
+      const text = 'A👩🏽‍💻z🇬🇧e\u0301!'
+      const seen = releases(text, cadence, 16)
+      assert.equal(seen[0], 'A')
+      let previous = ''
+      for (const prefix of seen) {
+        assert.ok(text.startsWith(prefix) && prefix.startsWith(previous))
+        assert.ok([1, 8, 9, 13, 15, 16].includes(prefix.length), JSON.stringify(prefix))
+        previous = prefix
+      }
+    })
+
+    it(cadence + ' shows a base promptly and joins a later buffered continuation', () => {
+      const chunks = ['👩', '👩🏽‍💻', '👩🏽‍💻e', '👩🏽‍💻e\u0301']
+      assert.deepEqual(releases(chunks, cadence, 16), chunks)
+    })
+  }
+
+  it('shows a leading cluster as soon as the first code point fits', () => {
+    const clock = fakeScheduler()
+    const seen: string[] = []
+    const smoother = createInputSmoother({
+      ...clock,
+      update: (t) => seen.push(t),
+      charsPerSecond: 100,
+    })
+    smoother.push('👩')
+    smoother.push('👩🏽‍💻!')
+    clock.tick(20)
+    assert.deepEqual(seen, ['👩🏽‍💻'])
+    smoother.dispose()
+  })
+
+  it('does not retract a high surrogate that arrived alone', () => {
+    assert.deepEqual(releases(['a\ud83d', 'a😀z'], 'adaptive', 16), ['a', 'a\ud83d', 'a😀', 'a😀z'])
+  })
+
+  it('finishes the cluster reached by the markdown punctuation lookahead', () => {
+    assert.deepEqual(releases('## e\u0301!'), ['## e\u0301', '## e\u0301!'])
+    assert.deepEqual(releases('1️⃣!'), ['1️⃣', '1️⃣!'])
+    assert.deepEqual(releases('## 👩🏽‍💻!'), ['## 👩🏽‍💻', '## 👩🏽‍💻!'])
+  })
+
+  it('keeps regional indicators paired throughout a long run', () => {
+    const text = 'abc' + '🇬🇧🇸🇬'.repeat(24)
+    // The first target ends with a single regional indicator. Its end
+    // becomes the middle of a flag when the next chunk arrives.
+    const partial = text.slice(0, 3 + 4 * 20 + 2)
+    for (const prefix of releases([partial, text])) {
+      if (prefix.length > 3 && prefix !== partial) assert.equal((prefix.length - 3) % 4, 0)
+    }
+  })
+
+  it('bounds lookahead and still drains an exceptionally long combining sequence', () => {
+    const text = 'e' + '\u0301'.repeat(200) + '!'
+    const seen = releases(text)
+    assert.equal(seen[0], 'e')
+    assert.equal(seen.at(-1), text)
+  })
+
+  it('retains surrogate protection without Intl.Segmenter', () => {
+    const descriptor = Object.getOwnPropertyDescriptor(Intl, 'Segmenter')
+    assert.ok(descriptor)
+    try {
+      Object.defineProperty(Intl, 'Segmenter', { value: undefined })
+      assert.deepEqual(releases('a😀e\u0301'), ['a', 'a😀', 'a😀e', 'a😀e\u0301'])
+    } finally {
+      Object.defineProperty(Intl, 'Segmenter', descriptor)
+    }
+  })
 
   it('ends every frame right after a word character, never on markdown syntax or whitespace', () => {
     const text = 'Intro.\n\n## Heading\n\n- item [docs](https://x) **bold**\n\n1. one\n\n| a |\n| - |\n| x |\n'
