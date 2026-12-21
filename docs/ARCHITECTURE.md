@@ -347,12 +347,15 @@ When extending the renderer or its CSS, preserve these rules:
   matching heading weight/size until the line completes. **HTML entities** in prose
   (`&nbsp;`, `&#160;`) decode via `decodeSafeMarkdownEntities()` (with incomplete suffixes
   held so `&nbsp` never flashes literally); other entities stay escaped for XSS safety.
-  Inline hold still suppresses half-open `**` on the current line. **Forming links** reveal
-  their label early: `revealFormingLink` (`render-pending-line.ts`) turns a still-open
-  `[label` / `[label](https://partial` into just its label text — so no literal brackets flash
-  and the partial URL is never rendered or autolinked — then the completed `[label](url)` upgrades
-  to a real `<a>` on commit ([#617](https://github.com/copse-dev/agent-pane/issues/617)). Only the trailing forming link is touched; earlier complete
-  links, `[ref]` shortcuts, and `[` inside code spans or after a backslash are left alone.
+  **Pending emphasis and links** share a preview in `renderStreamingInlinePending`.
+  `scanPendingInline` separates the commit boundary from the end of the readable text.
+  While `**See [the docs](https://partial` is forming, both emitters show `See the docs`
+  as escaped text in the same paragraph. Delimiters, destinations and titles stay hidden.
+  Even after `)`, the label stays inert until the surrounding emphasis closes. A standalone
+  link becomes clickable at its own `)` ([#617](https://github.com/copse-dev/agent-pane/issues/617)).
+  At a trailing `]`, the label waits one character for a possible `(` before the ordinary
+  renderer resolves literal brackets or a reference. Escapes and code spans protect literal
+  brackets. The preview never changes the Markdown passed to the final parse.
   **Forming inline code** follows the same progressive-preview rule: an unmatched backtick
   run keeps its delimiter hidden but reveals its escaped, markdown-opaque contents inside
   `<code class="stream-forming-inline-code">`. A matching run promotes it to ordinary
@@ -362,8 +365,9 @@ When extending the renderer or its CSS, preserve these rules:
 
   **End of stream is host state.** Neither streaming emitter can distinguish "the last
   token arrived" from "more text may still arrive" by inspecting a growing string. A host
-  that knows the stream closed must supply a final commit boundary (the demo's `sealDoc`
-  appends a newline) or switch to `renderMarkdown` for the at-rest frame. The demo fidelity
+  that knows the stream closed can call `StreamingMarkdownRenderer.finish()`, supply a final
+  commit boundary (the demo's `sealDoc` appends a newline) or switch to `renderMarkdown` for
+  the at-rest frame. Unmatched emphasis then renders literally. The demo fidelity
   check seals both streaming paths and compares each with a fresh at-rest render; agreement
   between the two streaming paths alone is not a convergence proof.
 
@@ -373,6 +377,7 @@ When extending the renderer or its CSS, preserve these rules:
   | ----------------------- | ---------------------------------------------------------------- | ----------------------- | ------------------ |
   | Prose paragraph         | `<p class="stream-pending-paragraph">`                           | n/a                     | yes                |
   | Lazy ¶ continuation     | `\n` + `<span class="stream-pending-paragraph-continuation">` inside the open `<p>` | n/a | yes                |
+  | Open emphasis or link  | Escaped prose and label text in the pending inline run          | yes                     | no                 |
   | Half-open inline code   | `<code class="stream-forming-inline-code">` in a same-line pending continuation | yes | no (escaped/opaque) |
   | `- item` / `1. item`    | `<ul>/<ol>` with native `<li class="stream-pending-list-item">`  | yes                     | yes                |
   | Nested `  - item`       | nested `<ul>/<ol>` inside open `<li>`                            | yes                     | yes                |
@@ -458,7 +463,6 @@ is brittle under `streaming-convergence.test.ts`.
 - `classifyPendingBlock()` — single classifier for `isBlockLevelPending` / `blockPendingTag` /
   `blockPendingClassName`.
 - Orchestration object shared by `renderStreamingMarkdown` and `StreamingMarkdownRenderer.update`.
-- `render-pending-line.ts` hold→visible→render branches (readability only).
 
 - **Inline emphasis.** A single delimiter-stack path (`inline-emphasis.ts`) handles all emphasis;
   there is no separate regex fast path.

@@ -110,6 +110,29 @@ describe('Trusted Types enforcement e2e (real Chromium)', { skip }, () => {
     assert.equal(result.streamed, result.atRest, 'streamed output converges with at-rest render')
   })
 
+  it('shows a forming bold link in its paragraph without enabling a partial URL', async () => {
+    const frames = await page.evaluate(() => {
+      const host = document.body.appendChild(document.createElement('div'))
+      const renderer = new SM.StreamingMarkdownRenderer(host, { sanitizerBackend: SM.dompurifyBackend })
+      try {
+        return ['[the doc', '[the docs](https://exa', '[the docs](/x)*', '[the docs](/x)**'].map(
+          (tail) => {
+            renderer.update('Intro **See ' + tail)
+            return [host.innerText, host.querySelector('a')?.getAttribute('href') ?? null]
+          },
+        )
+      } finally {
+        host.remove()
+      }
+    }, null)
+    assert.deepEqual(frames, [
+      ['Intro See the doc', null],
+      ['Intro See the docs', null],
+      ['Intro See the docs', null],
+      ['Intro See the docs', '/x'],
+    ])
+  })
+
   it('keeps the selected fence prefix on append, closing marker and open EOF', async () => {
     const results = await page.evaluate(() => {
       SM.setDefaultConfig({ sanitizerBackend: SM.dompurifyBackend })

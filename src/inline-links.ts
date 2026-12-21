@@ -246,15 +246,6 @@ function labelContainsNestedLink(label: string, refs: LinkReferenceMap): boolean
   return false
 }
 
-/** True when `!`+`[` or `[` begins a link/image that beats emphasis grouping (#521). */
-export function linkOrImageStartsAt(
-  text: string,
-  start: number,
-  refs: LinkReferenceMap = new Map(),
-): boolean {
-  return tryParseLinkOrImage(text, start, refs, (label) => label) !== null
-}
-
 /**
  * End offset (exclusive) of the link/image starting at `start`, or null when
  * none parses there. Used by the emphasis pass to mask whole link spans so

@@ -18,7 +18,6 @@ import {
   pendingListMarkerLength,
   pendingListOrderedMarker,
   renderPendingLine,
-  revealFormingLink,
   stripParagraphIndent,
 } from './render-pending-line.ts'
 import { pendingHoldIndex } from './inline-emphasis.ts'
@@ -429,7 +428,7 @@ function clearListContinuationDom(completedEl: HTMLElement): void {
 function isParagraphContinuationPending(split: StreamingSplit): boolean {
   const { pending, openListItemFirstLine } = split
   return (
-    (split.inlineCodeContinuation === true ||
+    (split.inlineContinuation === true ||
       (split.paragraphContinuation === true &&
         isBlockLevelPending(pending, openListItemFirstLine))) &&
     blockPendingTag(pending, openListItemFirstLine) === 'p' &&
@@ -437,9 +436,9 @@ function isParagraphContinuationPending(split: StreamingSplit): boolean {
   )
 }
 
-/** Inline-code holds continue the same source line; ordinary continuations add a soft break. */
+/** Inline holds continue the same source line; ordinary continuations add a soft break. */
 function paragraphContinuationSeam(split: StreamingSplit): string {
-  return split.inlineCodeContinuation === true ? '' : '\n'
+  return split.inlineContinuation === true ? '' : '\n'
 }
 
 function paragraphContinuationSpanHtml(pendingInner: string): string {
@@ -507,7 +506,7 @@ function syncParagraphContinuationDom(
 
   let el: Element | null = existing
   if (!el) {
-    // Ordinary continuations carry a real soft-break text node; an inline-code
+    // Ordinary continuations carry a real soft-break text node; an inline
     // hold starts in the same source line and therefore has no seam.
     if (seam) host.append(document.createTextNode(seam))
     el = document.createElement('span')
@@ -668,22 +667,20 @@ function renderPendingTail(
 //   visible text is the whole pending line and half-open constructs
 //   (emphasis, entities, math, footnote refs, raw tags, inline-pass holds)
 //   never sit at the boundary.
-// - The paragraph-normalization and forming-link transforms must both be pure
-//   extensions: `stripParagraphIndent` / `revealFormingLink` of the new line
-//   must equal the old transform plus the appended characters. This is what
-//   rejects appends that would vanish into a dropped `](url…` tail.
+// - The stripped paragraph must be a pure extension. Forming link labels
+//   and destinations already fail the hold check above.
 // - Extended autolinks are the one construct made of inert characters
 //   (letters + `.`): a word that contains `@`, `www.` or `://` could absorb
 //   previously-plain text retroactively (`a@b.` + `c` → mailto anchor), so
 //   the region an append may have touched — from the last whitespace of the
-//   OLD revealed text — must be free of all three.
+//   OLD stripped text — must be free of all three.
 // - The previous render must have ended in top-level plain text: the target
 //   element's last child is a text node whose data ends with the trailing
-//   inert run of the old revealed text. This rejects frames where the tail
+//   inert run of the old stripped text. This rejects frames where the tail
 //   was consumed by an element (autolink, emphasis, raw passthrough tag) or
 //   rewritten (stripped `&nbsp` prefix), where an append could not land where
 //   a fresh render would put it.
-// - Any `<` in the revealed text disables arming: rawtext/RCDATA elements
+// - Any `<` in the stripped text disables arming: rawtext/RCDATA elements
 //   (`<plaintext>`, `<xmp>`, `<textarea>`, …) flip the HTML parser state for
 //   all text after them, so the sanitizer can strip appended characters
 //   together with the element even though the pending DOM ends in a text node
@@ -726,8 +723,6 @@ interface PendingFastPathState {
   pending: string
   /** `stripParagraphIndent(pending)` at the last sync. */
   stripped: string
-  /** `revealFormingLink(stripped)` — the text the inline renderer actually saw. */
-  revealed: string
   /** Element hosting the rendered pending inline HTML (`<p>` or continuation span). */
   el: Element
   /** The trailing text node appended characters land in. */
@@ -756,17 +751,16 @@ function armPendingFastPath(
   if (!isPlainParagraphPendingLine(pending, openListItemFirstLine)) return null
   if (pendingHoldIndex(pending) !== pending.length) return null
   const stripped = stripParagraphIndent(pending)
-  const revealed = revealFormingLink(stripped)
   // Any `<` disables the fast path outright: HTML rawtext/RCDATA elements
   // (`<plaintext>`, `<xmp>`, `<textarea>`, …) flip the parser state for
   // everything AFTER them, so the sanitizer can strip appended trailing text
   // together with the element — the source tail no longer corresponds to the
   // DOM's trailing text node. Appends can never introduce `<`/`>` (non-inert),
   // so this one arm-time check covers every later fast frame.
-  if (revealed.includes('<')) return null
-  const inertTail = trailingInertRun(revealed)
+  if (stripped.includes('<')) return null
+  const inertTail = trailingInertRun(stripped)
   if (inertTail === '') return null
-  if (hasAutolinkAbsorptionRisk(revealed.slice(lastWhitespaceIndex(revealed) + 1))) return null
+  if (hasAutolinkAbsorptionRisk(stripped.slice(lastWhitespaceIndex(stripped) + 1))) return null
 
   let el: Element | null = null
   if (paragraphContinuation) {
@@ -794,7 +788,6 @@ function armPendingFastPath(
   return {
     pending,
     stripped,
-    revealed,
     el,
     text: text as Text,
     textData,
@@ -833,16 +826,13 @@ function tryPendingFastPath(
   if (pendingHoldIndex(pending) !== pending.length) return false
   const stripped = stripParagraphIndent(pending)
   if (stripped !== st.stripped + appended) return false
-  const revealed = revealFormingLink(stripped)
-  if (revealed !== st.revealed + appended) return false
-  if (hasAutolinkAbsorptionRisk(revealed.slice(lastWhitespaceIndex(st.revealed) + 1))) {
+  if (hasAutolinkAbsorptionRisk(stripped.slice(lastWhitespaceIndex(st.stripped) + 1))) {
     return false
   }
 
   st.text.appendData(appended)
   st.pending = pending
   st.stripped = stripped
-  st.revealed = revealed
   st.textData = st.textData + appended
   return true
 }
@@ -1090,7 +1080,7 @@ export class StreamingMarkdownRenderer {
   /**
    * End the stream: `content` (default: the text of the last {@link update}) is
    * the final text. Mid-stream the renderer holds back what a later character
-   * could still change — a trailing `~~old` / `**bold` run, the last table row,
+   * could still change — a trailing `~~old` run, the style of `**bold`, the last table row,
    * list item or paragraph line — and shows an unclosed fence, `$$` block or
    * table as forming scaffolding. At end of stream nothing more can arrive, so
    * `finish()` commits the whole text: afterwards `.stream-complete` holds the

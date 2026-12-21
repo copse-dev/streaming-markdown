@@ -21,7 +21,7 @@ import { ANGLE_AUTOLINK_VERBATIM_RE, nextCodeSpan } from './inline-code-spans.ts
 const ESCAPED_BASE = 0xe000
 
 /** ASCII punctuation per the CommonMark spec's escapable set. */
-function isEscapablePunctuation(ch: string): boolean {
+export function isEscapablePunctuation(ch: string): boolean {
   return /^[!-/:-@[-`{-~]$/.test(ch)
 }
 

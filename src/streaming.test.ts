@@ -175,6 +175,7 @@ describe('splitForStreaming (block-granularity emphasis)', () => {
     assert.deepEqual(splitCore('intro **bold\ntext'), {
       complete: 'intro ',
       pending: '**bold\ntext',
+      inlineContinuation: true,
     })
   })
 
