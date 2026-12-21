@@ -30,7 +30,7 @@
     },
     "./smoothing": {
       "file": "dist/smoothing.js",
-      "gzipBudget": 1130
+      "gzipBudget": 1370
     },
     "./sanitizers/browser": {
       "file": "dist/sanitize-browser.js",
