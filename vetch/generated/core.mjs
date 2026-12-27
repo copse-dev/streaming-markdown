@@ -1,0 +1,137 @@
+// Generated from Charon LLBC.
+import { addU32 as $add } from "./scalar.mjs";
+
+function $bool(value) {
+  if (typeof value !== "boolean") throw new TypeError("Expected a Rust bool");
+}
+
+function $bytes(value) {
+  if (!(value instanceof Uint8Array) || value.length > 0xffffffff) {
+    throw new TypeError("Expected a Rust byte slice");
+  }
+}
+
+function $u32(value) {
+  if (!Number.isInteger(value) || value < 0 || value > 0xffffffff) {
+    throw new RangeError("Expected a Rust u32");
+  }
+}
+
+const $utf8 = new TextEncoder();
+function $text(value) {
+  return typeof value === "string" && value.isWellFormed();
+}
+function $list(value, accepts) {
+  if (!Array.isArray(value)) return false;
+  for (let i = 0; i < value.length; i++) if (!accepts(value[i])) return false;
+  return true;
+}
+function $remove(value, index) {
+  if (index >= value.length) throw new Error("Rust panic");
+  return value.splice(index, 1)[0];
+}
+
+const $maps = { text: new WeakMap(), u32: new WeakMap() };
+function $newMap(store) {
+  const token = {};
+  store.set(token, new Map());
+  return token;
+}
+function $mapOption(value) {
+  return value === undefined ? null : { value };
+}
+function $mapInsert(map, key, value) {
+  const old = map.get(key);
+  map.set(key, value);
+  return $mapOption(old);
+}
+function $mapRemove(map, key) {
+  const old = map.get(key);
+  map.delete(key);
+  return $mapOption(old);
+}
+
+function $rust_advance(chunk, units, complete) {
+  $bytes(chunk);
+  $u32(units);
+  $u32(complete);
+  let v0, offset, byte, v20, v23;
+  offset = 0;
+  $loop0: while (offset < chunk.length) {
+    byte = chunk[offset];
+    offset += 1;
+    if ((byte < 128)) {
+      units = ($add(units, 1));
+      if (byte === 10) {
+        complete = units;
+      }
+    } else {
+      v20 = (byte >= 240);
+      if (v20) {
+        units = ($add(units, 2));
+      } else {
+        v23 = (byte >= 192);
+        if (v23) {
+          units = ($add(units, 1));
+        }
+      }
+    }
+  }
+  return { units: units, complete: complete };
+}
+
+function $rust_safe_prefix(events) {
+  $bytes(events);
+  let v0, safe, candidate, i, event, v14, v17, v21, v24;
+  safe = 0;
+  candidate = 0;
+  i = 0;
+  $loop0: while (i < events.length) {
+    event = events[i];
+    i += 1;
+    v14 = event === 1;
+    if (v14) {
+      candidate = i;
+    } else {
+      v17 = event === 2;
+      if (v17) {
+        candidate = i;
+        safe = i;
+      } else {
+        v21 = (event >= 3);
+        if (v21) {
+          safe = candidate;
+          v24 = event === 4;
+          if (v24) {
+            candidate = i;
+          }
+        }
+      }
+    }
+  }
+  return safe;
+}
+
+function $rust_definitions() {
+  let v0;
+  return $newMap($maps.u32);
+}
+
+function $rust_definition_slot(index, label, commit) {
+  if (!($maps.u32.has(index))) throw new TypeError("Invalid Rust value");
+  if (!($text(label))) throw new TypeError("Invalid Rust value");
+  $bool(commit);
+  let v0, v4, handle, v13, v15;
+  v4 = $maps.u32.get(index).has(label);
+  if (!(v4)) {
+    handle = ($add((($maps.u32.get(index).size)), 1));
+    if (commit) {
+      v15 = label;
+      v13 = $mapInsert($maps.u32.get(index), v15, handle);
+    }
+    return handle;
+  }
+  return 0;
+}
+
+export { $rust_advance as advance, $rust_safe_prefix as safePrefix, $rust_definitions as definitions, $rust_definition_slot as definitionSlot };

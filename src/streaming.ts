@@ -29,6 +29,7 @@ import {
   splitForStreamingFrom,
   type StreamingSplit,
 } from './streaming-split.ts'
+import { createLineScanner } from './stream-core.ts'
 import { IncrementalSourceScanner } from './incremental-scan.ts'
 import { findDescendantByClass, firstDirectChild, lastDirectChild } from './dom-scan.ts'
 export type { StreamingSplitWithTokens } from './streaming-split.ts'
@@ -1057,6 +1058,7 @@ export class StreamingMarkdownRenderer {
   // Incremental scanners (#30): re-tokenize / re-scan only past the last safe
   // boundary instead of the whole string every update. One per source stream —
   // the raw content and the committed prefix advance differently.
+  private readonly scanLine = createLineScanner()
   private readonly contentScanner = new IncrementalSourceScanner()
   private readonly completeScanner = new IncrementalSourceScanner()
   private readonly host: HTMLElement
@@ -1158,7 +1160,7 @@ export class StreamingMarkdownRenderer {
   }
 
   private updateWithPolicy(content: string): void {
-    const split = splitForStreamingFrom(content, this.contentScanner.tokenize(content))
+    const split = splitForStreamingFrom(content, this.contentScanner.tokenize(content), this.scanLine)
     const { complete, pending, openListItemFirstLine, blocks } = split
     const { completedEl, formingEl, pendingEl } = this.ensureNodes()
 

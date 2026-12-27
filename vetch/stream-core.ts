@@ -1,0 +1,85 @@
+import type { BlockToken } from './block-tokenizer.ts'
+import { canExtendAcrossBlank, endsWithBlankLine } from './boundary-input.ts'
+import type { DefinitionIndex, DefinitionState } from './definition-index.ts'
+
+import { advance, definitions, definitionSlot, safePrefix } from './generated/core.mjs'
+
+const encoder = new TextEncoder()
+
+/** Holds only the last input to this split, which may be an open block slice. */
+export function createLineScanner(): (content: string) => number {
+  let previous = ''
+  let units = 0
+  let complete = 0
+  return (content) => {
+    // An open block may change its start, shrink or be corrected in place.
+    if (!content.startsWith(previous)) units = complete = 0
+    // Bound temporary allocations. Encoding across a surrogate seam still
+    // accounts for one UTF-16 offset per half. Slice only the original input.
+    while (units < content.length) {
+      const chunk = encoder.encode(content.slice(units, units + 65536))
+      ;({ units, complete } = advance(chunk, units, complete))
+    }
+    previous = content
+    return complete
+  }
+}
+
+// The Rust map owns the normalized label index. The host keeps typed
+// payloads in source order, independently of the map's sort order.
+function index<T>(): DefinitionIndex<T> {
+  const labels = definitions()
+  // Quote every key before the &str boundary so unpaired UTF-16 surrogates
+  // remain distinct from literal escapes and replacement characters.
+  const slot = (label: string, commit: boolean) => definitionSlot(labels, JSON.stringify(label), commit)
+  const rows: Array<[string, T]> = []
+  return {
+    seal(label, value) {
+      const handle = slot(label, true)
+      if (!handle) return false
+      rows[handle - 1] = [label, value]
+      return true
+    },
+    view(suffix) {
+      const merged = new Map(rows)
+      for (const [label, value] of suffix) {
+        if (slot(label, false)) merged.set(label, value)
+      }
+      return merged
+    },
+  }
+}
+
+export function createDefinitions(): DefinitionState {
+  return { links: index(), notes: index() }
+}
+
+// Wire tags for boundary.rs. Zero-filled entries represent incomplete tokens.
+const AFTER_EXTENDABLE = 1
+const AFTER_ORDINARY = 2
+const BLOCK = 3
+const BLOCK_WITH_BLANK = 4
+
+// Send only the re-tokenized suffix. Keep offsets in the original JS string.
+export function advanceSafeBoundary(
+  source: string,
+  tokens: BlockToken[],
+  fromIdx: number,
+  fromOffset: number,
+  lastNonBlankKind: BlockToken['kind'] | null,
+) {
+  const events = new Uint8Array(tokens.length - fromIdx)
+  for (let i = fromIdx; i < tokens.length; i++) {
+    const token = tokens[i]!
+    // Open indented code can precede a complete blank (CommonMark 85).
+    if (token.kind !== 'blank') lastNonBlankKind = token.kind
+    if (token.status !== 'complete') continue
+    const extendable = canExtendAcrossBlank(lastNonBlankKind)
+    if (token.kind === 'blank') events[i - fromIdx] = extendable ? AFTER_EXTENDABLE : AFTER_ORDINARY
+    else
+      events[i - fromIdx] =
+        extendable && endsWithBlankLine(source, token.start, token.end) ? BLOCK_WITH_BLANK : BLOCK
+  }
+  const tokenCount = fromIdx + safePrefix(events)
+  return { tokenCount, offset: tokens[tokenCount - 1]?.end ?? fromOffset, lastNonBlankKind }
+}

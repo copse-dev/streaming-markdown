@@ -8,6 +8,7 @@ import {
   tokenizeBlocks,
   type BlockToken,
 } from './block-tokenizer.ts'
+import { createLineScanner } from './stream-core.ts'
 import { nextCodeSpan } from './inline-code-spans.ts'
 import { emphasisSpansNewline, pendingHoldIndex } from './inline-emphasis.ts'
 
@@ -44,23 +45,22 @@ export interface StreamingSplitWithTokens extends StreamingSplit {
   blocks: BlockToken[]
 }
 
+type LineScanner = ReturnType<typeof createLineScanner>
+
 /** Split streamed content at the last newline (legacy helper). */
-export function splitAtLastNewline(content: string): StreamingSplit {
-  const lastNl = content.lastIndexOf('\n')
-  if (lastNl === -1) return { complete: '', pending: content }
-  return {
-    complete: content.slice(0, lastNl + 1),
-    pending: content.slice(lastNl + 1),
-  }
+export function splitAtLastNewline(content: string, scan = createLineScanner()): StreamingSplit {
+  const end = scan(content)
+  return { complete: content.slice(0, end), pending: content.slice(end) }
 }
 
 function splitOpenBlockAtLastNewline(
   block: BlockToken,
   content: string,
+  scan: LineScanner,
   extras: Partial<Omit<StreamingSplit, 'complete' | 'pending'>> = {},
 ): StreamingSplit {
   const openText = content.slice(block.start)
-  const { complete: lineComplete, pending } = splitAtLastNewline(openText)
+  const { complete: lineComplete, pending } = splitAtLastNewline(openText, scan)
   return {
     complete: content.slice(0, block.start) + lineComplete,
     pending,
@@ -68,7 +68,7 @@ function splitOpenBlockAtLastNewline(
   }
 }
 
-function splitOpenParagraph(block: BlockToken, content: string): StreamingSplit {
+function splitOpenParagraph(block: BlockToken, content: string, scan: LineScanner): StreamingSplit {
   const openText = content.slice(block.start)
   const inlineHold = pendingHoldIndex(openText)
 
@@ -94,7 +94,7 @@ function splitOpenParagraph(block: BlockToken, content: string): StreamingSplit 
     }
   }
 
-  const split = splitOpenBlockAtLastNewline(block, content)
+  const split = splitOpenBlockAtLastNewline(block, content, scan)
   // Committed lines of this same open paragraph exist, so the pending line is
   // a lazy continuation of the trailing committed <p>. (The inline-hold paths
   // above are excluded: there the cut can land mid-line, where a soft-break
@@ -111,8 +111,8 @@ function openListItemFirstLine(block: BlockToken, content: string): string {
   return nl === -1 ? slice : slice.slice(0, nl)
 }
 
-function splitOpenListItem(block: BlockToken, content: string): StreamingSplit {
-  return splitOpenBlockAtLastNewline(block, content, {
+function splitOpenListItem(block: BlockToken, content: string, scan: LineScanner): StreamingSplit {
+  return splitOpenBlockAtLastNewline(block, content, scan, {
     openListItemFirstLine: openListItemFirstLine(block, content),
   })
 }
@@ -136,7 +136,7 @@ function splitOpenLinkRefRun(block: BlockToken, content: string): StreamingSplit
   }
 }
 
-function splitOpenTable(block: BlockToken, content: string): StreamingSplit {
+function splitOpenTable(block: BlockToken, content: string, scan: LineScanner): StreamingSplit {
   const openText = content.slice(block.start)
   const lines = openText.split('\n')
   const sepLine = lines[1]
@@ -157,7 +157,7 @@ function splitOpenTable(block: BlockToken, content: string): StreamingSplit {
     }
   }
 
-  return splitOpenBlockAtLastNewline(block, content)
+  return splitOpenBlockAtLastNewline(block, content, scan)
 }
 
 /**
@@ -187,28 +187,33 @@ export function splitForStreaming(content: string): StreamingSplitWithTokens {
 export function splitForStreamingFrom(
   content: string,
   blocks: BlockToken[],
+  scan = createLineScanner(),
 ): StreamingSplitWithTokens {
-  return { ...splitForStreamingCore(content, blocks), blocks }
+  return { ...splitForStreamingCore(content, blocks, scan), blocks }
 }
 
 /** Commit-boundary decision, given the already-computed `content` tokens (#21). */
-function splitForStreamingCore(content: string, blocks: BlockToken[]): StreamingSplit {
+function splitForStreamingCore(
+  content: string,
+  blocks: BlockToken[],
+  scan: LineScanner,
+): StreamingSplit {
   const firstOpen = blocks.find((b) => b.status !== 'complete')
 
   if (!firstOpen) {
-    return splitAtLastNewline(content)
+    return splitAtLastNewline(content, scan)
   }
 
   if (firstOpen.kind === 'paragraph') {
-    return splitOpenParagraph(firstOpen, content)
+    return splitOpenParagraph(firstOpen, content, scan)
   }
 
   if (firstOpen.kind === 'list_item') {
-    return splitOpenListItem(firstOpen, content)
+    return splitOpenListItem(firstOpen, content, scan)
   }
 
   if (firstOpen.kind === 'table') {
-    return splitOpenTable(firstOpen, content)
+    return splitOpenTable(firstOpen, content, scan)
   }
 
   if (firstOpen.kind === 'link_ref_def') {
@@ -220,7 +225,7 @@ function splitForStreamingCore(content: string, blocks: BlockToken[]): Streaming
     // pending. Holding the whole open quote would re-expose committed lines as
     // raw `>`-marked pending text on every later line — and let a committed
     // `> [!NOTE]` alert flash back to its literal marker (#72).
-    return splitOpenBlockAtLastNewline(firstOpen, content)
+    return splitOpenBlockAtLastNewline(firstOpen, content, scan)
   }
 
   const holdStart = streamingHoldStart(blocks)

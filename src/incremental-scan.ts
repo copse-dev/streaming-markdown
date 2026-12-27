@@ -47,117 +47,10 @@ import {
   tokenizeBlocks,
   type BlockToken,
 } from './block-tokenizer.ts'
-import { type FootnoteDefinition, type FootnoteDefinitionMap } from './footnotes.ts'
-import { type LinkReference, type LinkReferenceMap } from './link-references.ts'
-
-/** Kinds whose token can absorb later lines across a blank run (see header). */
-function canExtendAcrossBlank(kind: BlockToken['kind']): boolean {
-  // A footnote definition (#72) continues across a blank via a 4-column-
-  // indented line (multi-paragraph content), like a list item.
-  return (
-    kind === 'list_item' ||
-    kind === 'indented_code' ||
-    kind === 'blockquote' ||
-    kind === 'footnote_def'
-  )
-}
-
-/**
- * Whether `source[start, end)` (a complete token) ends on a blank line — i.e. the
- * text just before its final newline is empty or all whitespace. Ordered/loose
- * list items (and footnote defs) swallow their trailing blank line into their own
- * token instead of leaving a separate `blank` token (the LLM-shaped numbered-list
- * divergence), so their end still sits on a blank-line boundary that no link-
- * reference definition or lazy continuation can span.
- */
-function endsWithBlankLine(source: string, start: number, end: number): boolean {
-  if (end <= start || source[end - 1] !== '\n') return false
-  let p = end - 2
-  while (p >= start && source[p] !== '\n') p--
-  for (let k = p + 1; k < end - 1; k++) {
-    const c = source[k]
-    if (c !== ' ' && c !== '\t' && c !== '\r') return false
-  }
-  return true
-}
-
-/**
- * Walk `tokens` from `fromIdx`, returning the furthest safe boundary found:
- * the token count and source offset just past a qualifying complete blank.
- * Returns the input position when no further safe boundary exists.
- *
- * A complete `blank` whose nearest preceding non-blank kind cannot extend across
- * blanks is sealed at the tokenizer level and is safe immediately (paragraphs,
- * setext, tables, fences — see the header). A complete `blank` after an
- * *extendable* kind (`list_item`/`indented_code`/`blockquote`/`footnote_def`) is
- * only *provisionally* safe (#111): that container can still grow backward across
- * the blank as long as the line after it is absent or unfrozen (an all-whitespace
- * tail can gain indentation and become an indented continuation; nothing has yet
- * proved the blank a real separator). Such a blank is promoted to a real boundary
- * only once a later **complete** (newline-terminated) non-blank token appears: a
- * terminated line downstream freezes every break decision up to it — the
- * container's extent can no longer change under append — so the intervening blank
- * is provably a separator. Only the final token of a scan can be incomplete, so
- * "a complete non-blank token follows" is exactly "the extendable container is no
- * longer the open tail". This keeps list-/blockquote-shaped streams O(n): once an
- * item/quote is followed by the next completed block it freezes, instead of
- * re-tokenizing the whole container from its top on every update.
- */
-function advanceSafeBoundary(
-  source: string,
-  tokens: BlockToken[],
-  fromIdx: number,
-  fromOffset: number,
-  lastNonBlankKind: BlockToken['kind'] | null,
-): { tokenCount: number; offset: number; lastNonBlankKind: BlockToken['kind'] | null } {
-  let tokenCount = fromIdx
-  let offset = fromOffset
-  let lastKind = lastNonBlankKind
-  // Furthest provisional boundary (a blank-line boundary after an extendable
-  // kind) not yet confirmed by a downstream terminated block. Promoted in full
-  // when one is seen.
-  let pending: { tokenCount: number; offset: number } | null = null
-  for (let i = fromIdx; i < tokens.length; i++) {
-    const token = tokens[i]
-    if (!token) break
-    if (token.kind === 'blank') {
-      if (token.status !== 'complete') continue
-      if (lastKind === null || !canExtendAcrossBlank(lastKind)) {
-        // Tokenizer-sealed: safe immediately, and it supersedes any pending
-        // extendable boundary before it.
-        tokenCount = i + 1
-        offset = token.end
-        pending = null
-      } else {
-        // Provisionally safe: remember the furthest such blank; a later
-        // complete non-blank token promotes it.
-        pending = { tokenCount: i + 1, offset: token.end }
-      }
-      continue
-    }
-    // A terminated non-blank token freezes everything before it, so any pending
-    // extendable boundary is now a proven separator.
-    if (pending && token.status === 'complete') {
-      tokenCount = pending.tokenCount
-      offset = pending.offset
-      pending = null
-    }
-    lastKind = token.kind
-    // A complete extendable token can swallow its own trailing blank line
-    // (ordered / loose list items, footnote defs) instead of leaving a separate
-    // `blank` token. Its end sits on a blank-line boundary, so it is provisionally
-    // safe on the same terms as a blank token — promoted once a later complete
-    // token proves the container stopped there rather than folding onward.
-    if (
-      token.status === 'complete' &&
-      canExtendAcrossBlank(token.kind) &&
-      endsWithBlankLine(source, token.start, token.end)
-    ) {
-      pending = { tokenCount: i + 1, offset: token.end }
-    }
-  }
-  return { tokenCount, offset, lastNonBlankKind: lastKind }
-}
+import { advanceSafeBoundary, createDefinitions } from './stream-core.ts'
+import { sealDefinitions, type Collector, type DefinitionIndex } from './definition-index.ts'
+import { type FootnoteDefinitionMap } from './footnotes.ts'
+import { type LinkReferenceMap } from './link-references.ts'
 
 /**
  * One {@link IncrementalSourceScanner.advance} step — the sealed-block event
@@ -220,10 +113,8 @@ export class IncrementalSourceScanner {
   private safePrefix = ''
   /** Nearest non-blank kind before the safe boundary (boundary-rule input). */
   private lastNonBlankKind: BlockToken['kind'] | null = null
-  /** Link-reference definitions found in `[0, safeOffset)` (first-wins). */
-  private refs = new Map<string, LinkReference>()
-  /** Footnote definitions found in `[0, safeOffset)` (first-wins, #72). */
-  private fnDefs = new Map<string, FootnoteDefinition>()
+  /** First-wins definitions found in the sealed prefix [0, safeOffset). */
+  private definitions = createDefinitions()
   /**
    * The exact source of the latest {@link advance} — lets the definition views
    * ({@link linkRefs} / {@link footnoteDefs}) reuse `tokens` for their suffix
@@ -261,8 +152,7 @@ export class IncrementalSourceScanner {
     this.safeOffset = 0
     this.safePrefix = ''
     this.lastNonBlankKind = null
-    this.refs = new Map()
-    this.fnDefs = new Map()
+    this.definitions = createDefinitions()
     this.lastSource = ''
   }
 
@@ -292,7 +182,6 @@ export class IncrementalSourceScanner {
       this.resetCache()
       reset = true
     }
-    const prevSafeTokenCount = this.safeTokenCount
 
     const suffix = source.slice(this.safeOffset)
     this.scannedChars += suffix.length
@@ -331,26 +220,21 @@ export class IncrementalSourceScanner {
       this.safeOffset,
       this.lastNonBlankKind,
     )
-    const sealedLinkRefs = new Map<string, LinkReference>()
-    const sealedFootnoteDefs = new Map<string, FootnoteDefinition>()
-    if (advanced.offset > this.safeOffset) {
-      // Reuse the tokens just produced (offsets are absolute into `source`)
-      // instead of re-tokenizing the sealed slice — byte-equivalent because
-      // both cut points are safe blank boundaries.
-      const sealedTokens = tokens.slice(this.safeTokenCount, advanced.tokenCount)
-      for (const [label, ref] of collectLinkReferenceDefinitions(source, sealedTokens)) {
-        if (!this.refs.has(label)) {
-          this.refs.set(label, ref)
-          sealedLinkRefs.set(label, ref)
-        }
-      }
-      for (const [label, def] of collectFootnoteDefinitions(source, sealedTokens)) {
-        if (!this.fnDefs.has(label)) {
-          this.fnDefs.set(label, def)
-          sealedFootnoteDefs.set(label, def)
-        }
-      }
-    }
+    // These tokens have absolute offsets. Reuse the same slice for the
+    // event and both collectors, including the empty-delta fast path.
+    const sealed = tokens.slice(this.safeTokenCount, advanced.tokenCount)
+    const sealedLinkRefs = sealDefinitions(
+      this.definitions.links,
+      source,
+      sealed,
+      collectLinkReferenceDefinitions,
+    )
+    const sealedFootnoteDefs = sealDefinitions(
+      this.definitions.notes,
+      source,
+      sealed,
+      collectFootnoteDefinitions,
+    )
     this.safeTokenCount = advanced.tokenCount
     this.safeOffset = advanced.offset
     this.lastNonBlankKind = advanced.lastNonBlankKind
@@ -362,7 +246,7 @@ export class IncrementalSourceScanner {
     this.lastSource = source
     return {
       tokens,
-      sealed: tokens.slice(prevSafeTokenCount, this.safeTokenCount),
+      sealed,
       formingFrom: this.safeTokenCount,
       sealedLinkRefs,
       sealedFootnoteDefs,
@@ -371,72 +255,30 @@ export class IncrementalSourceScanner {
     }
   }
 
-  /**
-   * Link-reference definitions of `source`, equal to
-   * `collectLinkReferenceDefinitions(source)`. Must be called with the same
-   * string as the latest {@link tokenize} call (the cache is keyed to it);
-   * anything else falls back to a full scan.
-   */
-  linkRefs(source: string): LinkReferenceMap {
-    // The streaming hot path passes the exact string instance the latest
-    // `advance` verified, so the identity check replaces a second O(prefix)
-    // rewrite-guard memcmp per commit (a measured super-linear long-document
-    // term — ADR 0004 Phase 3). Any other string still gets the full check.
-    const isLatest = source === this.lastSource
-    if (!isLatest) {
-      this.prefixChecks++
-      // `safeOffset` === `safePrefix.length` by invariant — counting via the int
-    // field, because reading `.length` off the sliced string here measured a
-    // 55% Chromium slowdown (it knocks `startsWith` off its fast path).
+  // Reuse the latest tokenization. For alternate snapshots verify the
+  // sealed prefix once, then scan only the suffix or fall back to a full
+  // scan on mismatch. Neither path mutates the incremental scanner.
+  private definitionView<T>(
+    source: string,
+    index: DefinitionIndex<T>,
+    collect: Collector<T>,
+  ): ReadonlyMap<string, T> {
+    if (source === this.lastSource) {
+      return index.view(collect(source, this.tokens.slice(this.safeTokenCount)))
+    }
+    this.prefixChecks++
     this.prefixBytesCompared += this.safeOffset
-      if (!source.startsWith(this.safePrefix)) {
-        return collectLinkReferenceDefinitions(source)
-      }
-    }
-    const merged = new Map(this.refs)
-    // When asked about the string the scanner just tokenized (the streaming
-    // hot path), reuse those tokens for the unsealed suffix instead of
-    // re-tokenizing it — the second tail tokenization per commit the #154
-    // guard flagged. Any other string still gets a correct fresh scan.
-    const suffixRefs = isLatest
-      ? collectLinkReferenceDefinitions(source, this.tokens.slice(this.safeTokenCount))
-      : collectLinkReferenceDefinitions(source.slice(this.safeOffset))
-    for (const [label, ref] of suffixRefs) {
-      if (!merged.has(label)) merged.set(label, ref)
-    }
-    return merged
+    if (!source.startsWith(this.safePrefix)) return collect(source)
+    return index.view(collect(source.slice(this.safeOffset)))
   }
 
-  /**
-   * Footnote definitions of `source`, equal to
-   * `collectFootnoteDefinitions(source)` — the cached sealed-prefix map merged
-   * first-wins with a suffix scan, exactly like {@link linkRefs}. Replaces the
-   * per-update whole-token-array collection in the DOM commit path (the
-   * footnote share of #21 limitation K). Must be called with the same string
-   * as the latest {@link tokenize}/{@link advance} call; anything else falls
-   * back to a full scan.
-   */
+  /** First-wins link references in source order, including the forming suffix. */
+  linkRefs(source: string): LinkReferenceMap {
+    return this.definitionView(source, this.definitions.links, collectLinkReferenceDefinitions)
+  }
+
+  /** First-wins footnotes in source order, including the forming suffix. */
   footnoteDefs(source: string): FootnoteDefinitionMap {
-    // Same identity fast path as {@link linkRefs} — see the note there.
-    const isLatest = source === this.lastSource
-    if (!isLatest) {
-      this.prefixChecks++
-      // `safeOffset` === `safePrefix.length` by invariant — counting via the int
-    // field, because reading `.length` off the sliced string here measured a
-    // 55% Chromium slowdown (it knocks `startsWith` off its fast path).
-    this.prefixBytesCompared += this.safeOffset
-      if (!source.startsWith(this.safePrefix)) {
-        return collectFootnoteDefinitions(source)
-      }
-    }
-    const merged = new Map(this.fnDefs)
-    // Same token reuse as {@link linkRefs} — see the note there.
-    const suffixDefs = isLatest
-      ? collectFootnoteDefinitions(source, this.tokens.slice(this.safeTokenCount))
-      : collectFootnoteDefinitions(source.slice(this.safeOffset))
-    for (const [label, def] of suffixDefs) {
-      if (!merged.has(label)) merged.set(label, def)
-    }
-    return merged
+    return this.definitionView(source, this.definitions.notes, collectFootnoteDefinitions)
   }
 }

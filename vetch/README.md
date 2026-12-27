@@ -1,0 +1,134 @@
+# Opt-in Rust streaming core
+
+The normal `npm run build` uses the TypeScript implementation in
+`src/stream-core.ts`. The private staging build substitutes just that module
+and adds Vetch's emitted ES modules. Both builds use Copse's existing entry
+points, config and tests. No runtime flag, Wasm, compiler or new dependency
+is required by the consumer. To switch back, use the normal package.
+
+## Run the comparison
+
+From the package root with the locked dependencies installed and Node 21+
+(tested with 24.22.1), run the following in order. The GFM fixture download
+is optional for offline runs. Omitting it on a new checkout skips GFM.
+
+```sh
+npm run check:gfm-spec
+npm run typecheck
+npm run test:vetch
+npm test
+npm --prefix vetch/target/package test
+npm run size
+npm --prefix vetch/target/package run size
+E2E_REQUIRE_BROWSER=1 npm run test:e2e
+E2E_REQUIRE_BROWSER=1 npm --prefix vetch/target/package run test:e2e
+npm run test:vetch:browser
+```
+
+`test:vetch` rebuilds both copies and compares each update in jsdom.
+It also compares scanner events at every CommonMark prefix, three seeded
+partitions per example and rewrites of lists, code, quotes and footnotes.
+The scanner assertions include the exact sealed tokens, offsets, reset
+signals and ordered definition views. The preview tests alternate snapshots
+and clear returned maps to check that the next seal still reports the correct
+delta. They cover both namespaces, duplicate labels and unpaired surrogates.
+For a standalone opt-in build, run `npm run build:vetch`. It recreates
+`vetch/target/package` from source. For a local consumer test, run
+`(cd vetch/target/package && npm pack --pack-destination ..)`. The private
+package keeps the same name and version. Do not distribute it as a release.
+
+The browser checks use Playwright's Chromium or `CHROMIUM_BIN`. The two
+copies on the differential page share a host-supplied Trusted Types policy
+because the CSP permits each policy name once. Each separate e2e run also
+exercises the package default policy. Tests compare exact streamed strings,
+at-rest HTML, live DOM and the identity of a settled heading on every update.
+
+## Regenerate
+
+The emitted JS is checked in, so both builds and all comparison tests
+work with the package dependencies alone. Regeneration currently requires
+the unpublished string-keyed BTreeMap change in
+[Vetch](https://github.com/jonathanKingston/vetch) at
+`a8641b283560497173e3e3f31e17ac4a2b9fa8e4` (based on `b92b024a`).
+This is a draft dependency. A fresh upstream Vetch clone cannot regenerate
+these artifacts until that compiler change is available. The native Rust
+tests run independently with `cargo test --locked --manifest-path vetch/Cargo.toml`.
+
+Follow that revision's quickstart for Rust nightly 2026-11-25, Lean 4.36.0 and the Aeneas bundle
+with Charon `e24d723784bbaf54f33165d3b50ef1fe056de168`.
+
+```sh
+export VETCH_DIR=/path/to/vetch
+export AENEAS_BUNDLE=/path/to/directory/containing/charon
+npm run generate:vetch -- --check
+```
+
+This runs native Rust tests and compares the generated module, TypeScript
+declarations and scalar runtime byte for byte. Omit `-- --check` to update
+the checked-in artifacts after a Rust change. Run the comparison above again.
+These are executable checks. This integration has no end-to-end Lean proof.
+
+## State and limits
+
+* Each DOM renderer retains its previous line-split input. The string path
+  starts fresh. A changed prefix restarts the scan. Only LF seals a line,
+  including in CRLF. An isolated CR stays pending. The host encodes at most
+  65,536 JS code units per chunk. Rust counts UTF-16 units in valid UTF-8
+  from TextEncoder. The host slices the original string, preserving lone and
+  split surrogates. State offsets and insertion counters are checked u32.
+* For each scanner pass the host classifies only the unsealed suffix in
+  a fresh Uint8Array, one byte per token. It remembers the preceding
+  nonblank kind even when open code precedes a blank (CommonMark 85).
+  Rust tracks the last candidate and safe token counts. A blank after
+  a list item, indented code, quote or footnote waits for a complete
+  nonblank, including when the block absorbed its trailing blank. The
+  returned count indexes the original tokens for exact JS offsets.
+* Each scanner owns independent Rust `BTreeMap<String, u32>` indexes for
+  references and footnotes. Each generated token refers to a private JS Map
+  in the emitting module. Only lookup, membership and updates are used.
+  Ordered traversal of a Rust BTreeMap is outside the compiler subset.
+  The first sealed definition gets a one-based insertion handle. A duplicate
+  returns zero. Checked addition precedes insertion. Actual capacity also
+  depends on JS string, Map, array and memory limits.
+* The host uses JSON string quoting for every normalized label. This keeps
+  lone surrogates, literal escapes and the replacement character distinct
+  at Vetch's checked `&str` boundary, which uses `String.prototype.isWellFormed`.
+  Typed payloads remain in host arrays in insertion order.
+* Rewriting a sealed prefix replaces both indexes. For each distinct
+  suffix key, Rust's `definition_slot` checks whether an earlier sealed
+  label shadows it. Preview mode returns zero for a shadowed label and
+  the next available handle otherwise, without reserving a slot. Only
+  commit mode inserts it. The host uses the preview result as a predicate
+  and builds a detached Map in source order. Each view copies all sealed
+  rows and quotes the suffix keys. Normalization, token collection and
+  deduplication within the suffix remain TypeScript.
+
+## Related work
+
+* [Copse #126](https://github.com/copse-dev/streaming-markdown/pull/126)
+  introduced the provisional boundary rule for lists and blockquotes.
+* [Vetch #166](https://github.com/jonathanKingston/vetch/pull/166) proves
+  chunk independence for a separate heading-marker counter.
+* [Vetch #350](https://github.com/jonathanKingston/vetch/pull/350) is the
+  merged base for String, Vec and Option handling in the default emitter.
+* [Vetch #344](https://github.com/jonathanKingston/vetch/pull/344) is a
+  separate experimental CommonMark parser. Its block, inline and reference
+  cases are useful comparisons. Its bounded word storage and whole-document
+  render do not implement the incremental Copse API.
+* [Vetch #352](https://github.com/jonathanKingston/vetch/pull/352) covers byte
+  vectors and [#357](https://github.com/jonathanKingston/vetch/pull/357)
+  covers closures and Option combinators. Neither is needed for this build.
+
+## Port checklist
+
+- [x] Incremental LF boundary and UTF-16 offsets in emitted JS.
+- [x] Rust-owned label indexes and first-wins handles for both definition kinds.
+- [x] Promote safe blank boundaries over the unsealed suffix in Rust.
+- [ ] Move block and inline tokenization and token classification into Rust.
+- [x] Check provisional labels against the sealed indexes in Rust without mutation.
+- [ ] Move definition parsing, normalization, within-suffix deduplication and payload storage.
+- [ ] Port string rendering and escaping with the same conformance baselines.
+- [ ] Emit typed DOM updates. Keep DOM lifecycle, React and callback execution in host adapters.
+- [ ] Port extension decisions for tables, alerts, math, diagrams and highlighting.
+- [x] Run differential, browser, full suite and existing size gates for this slice.
+      Repeat at each step. No budget increase is assumed.
